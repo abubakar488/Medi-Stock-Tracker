@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "MediStock Tracker",
+    "slug": "medistock-tracker-patient",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.medistock.patient",
+      "config": {
+        "googleMapsApiKey": "AIzaSyC4qS9j0CVU4QvLqWWNr7jh4Vx988IhYs4"
+      }
+    },
+
+    "android": {
+      "package": "com.medistock.patient",
+      "adaptiveIcon": {
+        "backgroundColor": "#0f172a"
+      },
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyC4qS9j0CVU4QvLqWWNr7jh4Vx988IhYs4"
+        }
+      }
+    },
+
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "MediStock Tracker needs your location to show nearby pharmacies."
+        }
+      ]
+    ]
+  }
+}

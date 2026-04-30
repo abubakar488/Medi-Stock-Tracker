@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "MediStock Rider",
+    "slug": "medistock-tracker-rider",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "medistock-rider",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.medistock.rider",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "package": "com.medistock.rider",
+      "usesCleartextTraffic": true,
+      "adaptiveIcon": {
+        "backgroundColor": "#0f172a"
+      }
+    }
+  }
+}

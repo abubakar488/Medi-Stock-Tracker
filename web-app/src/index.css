@@ -1,0 +1,75 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+
+  body {
+    font-family: 'Inter', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background-color: #f8fafc;
+    color: #1e293b;
+  }
+
+  ::-webkit-scrollbar       { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #f1f5f9; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+}
+
+@layer components {
+  /* ── Buttons ─────────────────────────────────────────── */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 font-semibold rounded-xl
+           transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply btn bg-emerald-500 text-white hover:bg-emerald-600
+           focus:ring-emerald-400 shadow-sm shadow-emerald-100
+           px-5 py-2.5 text-sm;
+  }
+  .btn-secondary {
+    @apply btn border border-gray-200 bg-white text-gray-700
+           hover:bg-gray-50 focus:ring-gray-300
+           px-5 py-2.5 text-sm;
+  }
+  .btn-danger {
+    @apply btn bg-red-500 text-white hover:bg-red-600
+           focus:ring-red-400 px-5 py-2.5 text-sm;
+  }
+  .btn-lg {
+    @apply px-6 py-3.5 text-base rounded-xl;
+  }
+
+  /* ── Card ────────────────────────────────────────────── */
+  .card {
+    @apply bg-white rounded-2xl border border-gray-100 shadow-sm;
+  }
+
+  /* ── Input ───────────────────────────────────────────── */
+  .input {
+    @apply w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm
+           focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent
+           transition placeholder-gray-300 bg-white;
+  }
+  .input-error { @apply border-red-400 focus:ring-red-400; }
+
+  /* ── Label ───────────────────────────────────────────── */
+  .label { @apply block text-sm font-medium text-gray-700 mb-1.5; }
+
+  /* ── Badge ───────────────────────────────────────────── */
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold;
+  }
+  .badge-green  { @apply badge bg-emerald-100 text-emerald-700; }
+  .badge-yellow { @apply badge bg-amber-100   text-amber-700;   }
+  .badge-red    { @apply badge bg-red-100     text-red-700;     }
+  .badge-blue   { @apply badge bg-blue-100    text-blue-700;    }
+  .badge-gray   { @apply badge bg-gray-100    text-gray-600;    }
+
+  /* ── Page wrapper ────────────────────────────────────── */
+  .page { @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8; }
+}
