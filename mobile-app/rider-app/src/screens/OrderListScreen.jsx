@@ -3,7 +3,7 @@ import {
   View, Text, FlatList, TouchableOpacity,
   StyleSheet, ActivityIndicator,
 } from 'react-native';
-import { riderOrderAPI } from '../services/api';
+import { riderOrderAPI, riderErrandAPI } from '../services/api';
 
 const STATUS_CFG = {
   assigned:   { label: 'Ready to Pick Up', color: '#fef9c3', textColor: '#92400e', dot: '🟡' },
@@ -60,9 +60,49 @@ function OrderCard({ order, onPress }) {
   );
 }
 
-export default function OrderListScreen({ riderInfo, onSelect, onLogout }) {
+function HistoryCard({ order, onPress }) {
+  const isDelivered = order.status === 'delivered';
+  return (
+    <TouchableOpacity style={s.card} onPress={onPress} activeOpacity={0.85}>
+      <View style={s.cardHead}>
+        <View>
+          <Text style={s.orderId}>#{order._id.slice(-6).toUpperCase()}</Text>
+          <Text style={s.orderTime}>
+            {new Date(order.updatedAt || order.createdAt).toLocaleDateString()}
+          </Text>
+        </View>
+        <Text style={{ fontSize: 12, fontWeight: '700', color: isDelivered ? '#10b981' : '#f87171' }}>
+          {isDelivered ? '✅ Delivered' : '⛔ Cancelled'}
+        </Text>
+      </View>
+      <Text style={s.patientName}>{order.patientId?.name}</Text>
+      <View style={s.cardFoot}>
+        <Text style={s.itemCount}>{order.pharmacyId?.pharmacyName}</Text>
+        <Text style={s.totalAmt}>Rs.{order.totalAmount}</Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+function ErrandCard({ errand, onPress }) {
+  return (
+    <TouchableOpacity style={s.card} onPress={onPress}>
+      <Text style={s.orderId}>{errand.title}</Text>
+      <Text style={[s.statusTxt, { color: '#a5b4fc' }]}>{errand.status}</Text>
+      <Text style={s.addressTxt} numberOfLines={2}>{errand.instructions}</Text>
+      <Text style={s.totalAmt}>COD Rs.{errand.cashToCollect}</Text>
+    </TouchableOpacity>
+  );
+}
+
+export default function OrderListScreen({ riderInfo, onSelect, onSelectErrand, onLogout, onWallet }) {
+  const isIndependent = riderInfo?.employmentType === 'independent';
   const [orders,  setOrders]  = useState([]);
+  const [errands, setErrands] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState(isIndependent ? 'errands' : 'active');
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -73,11 +113,37 @@ export default function OrderListScreen({ riderInfo, onSelect, onLogout }) {
     finally { setLoading(false); }
   };
 
+  const loadErrands = async () => {
+    setLoading(true);
+    try {
+      const res = await riderErrandAPI.getList();
+      setErrands(res.data.errands || []);
+    } catch {}
+    finally { setLoading(false); }
+  };
+
+  const loadHistory = async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await riderOrderAPI.getHistory();
+      setHistory(res.data.orders);
+    } catch {}
+    finally { setHistoryLoading(false); }
+  };
+
   useEffect(() => {
-    load();
-    const interval = setInterval(load, 20000);
-    return () => clearInterval(interval);
-  }, []);
+    if (tab === 'active') {
+      load();
+      const interval = setInterval(load, 20000);
+      return () => clearInterval(interval);
+    }
+    if (tab === 'errands' && isIndependent) {
+      loadErrands();
+      const interval = setInterval(loadErrands, 15000);
+      return () => clearInterval(interval);
+    }
+    return undefined;
+  }, [tab, isIndependent]);
 
   return (
     <View style={s.screen}>
@@ -88,6 +154,11 @@ export default function OrderListScreen({ riderInfo, onSelect, onLogout }) {
           <Text style={s.headerSub}>Hello, {riderInfo?.name} 👋</Text>
         </View>
         <View style={s.headerRight}>
+          {onWallet && (
+            <TouchableOpacity onPress={onWallet} style={s.iconBtn}>
+              <Text style={{ fontSize: 18 }}>💰</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity onPress={load} style={s.iconBtn}>
             <Text style={{ fontSize: 20, color: '#94a3b8' }}>↻</Text>
           </TouchableOpacity>
@@ -115,9 +186,83 @@ export default function OrderListScreen({ riderInfo, onSelect, onLogout }) {
         </View>
       </View>
 
-      {loading ? (
+      <View style={{ flexDirection: 'row', marginHorizontal: 16, marginBottom: 8, backgroundColor: '#1e293b', borderRadius: 12, padding: 4 }}>
+        {isIndependent && (
+          <TouchableOpacity
+            style={[{ flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
+              tab === 'errands' && { backgroundColor: '#6366f1' }]}
+            onPress={() => setTab('errands')}
+          >
+            <Text style={{ color: tab === 'errands' ? '#fff' : '#64748b', fontWeight: '700', fontSize: 12 }}>
+              Errands ({errands.length})
+            </Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity
+          style={[{ flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
+            tab === 'active' && { backgroundColor: '#10b981' }]}
+          onPress={() => setTab('active')}
+        >
+          <Text style={{ color: tab === 'active' ? '#fff' : '#64748b', fontWeight: '700', fontSize: 12 }}>
+            Orders ({orders.length})
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[{ flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
+            tab === 'history' && { backgroundColor: '#475569' }]}
+          onPress={() => { setTab('history'); if (!history.length) loadHistory(); }}
+        >
+          <Text style={{ color: tab === 'history' ? '#fff' : '#64748b', fontWeight: '700', fontSize: 12 }}>
+            History
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {tab === 'errands' && isIndependent ? (
+        loading ? (
+          <View style={s.center}><ActivityIndicator size="large" color="#6366f1" /></View>
+        ) : (
+          <FlatList
+            data={errands}
+            keyExtractor={i => i._id}
+            renderItem={({ item }) => (
+              <ErrandCard errand={item} onPress={() => onSelectErrand?.(item._id)} />
+            )}
+            contentContainerStyle={s.list}
+            ListEmptyComponent={
+              <View style={s.center}>
+                <Text style={s.emptyTitle}>No errand requests</Text>
+                <Text style={s.emptySub}>Patients can book you from the patient app Riders tab</Text>
+              </View>
+            }
+            refreshing={loading}
+            onRefresh={loadErrands}
+          />
+        )
+      ) : null}
+
+      {tab !== 'errands' && tab === 'history' ? (
+        historyLoading ? (
+          <View style={s.center}><ActivityIndicator size="large" color="#6366f1" /></View>
+        ) : (
+          <FlatList
+            data={history}
+            keyExtractor={i => i._id}
+            renderItem={({ item }) => (
+              <HistoryCard order={item} onPress={() => onSelect(item._id)} />
+            )}
+            contentContainerStyle={s.list}
+            ListEmptyComponent={
+              <View style={s.center}>
+                <Text style={s.emptyEmoji}>📭</Text>
+                <Text style={s.emptyTitle}>No History Yet</Text>
+              </View>
+            }
+          />
+        )
+      ) : tab !== 'errands' && loading ? (
         <View style={s.center}><ActivityIndicator size="large" color="#10b981" /></View>
-      ) : orders.length === 0 ? (
+      ) : tab !== 'errands' && orders.length === 0 ? (
         <View style={s.center}>
           <Text style={s.emptyEmoji}>📭</Text>
           <Text style={s.emptyTitle}>No Active Deliveries</Text>
@@ -126,7 +271,7 @@ export default function OrderListScreen({ riderInfo, onSelect, onLogout }) {
             <Text style={s.refreshTxt}>↻  Refresh</Text>
           </TouchableOpacity>
         </View>
-      ) : (
+      ) : tab !== 'errands' ? (
         <FlatList
           data={orders}
           keyExtractor={i => i._id}
@@ -138,7 +283,7 @@ export default function OrderListScreen({ riderInfo, onSelect, onLogout }) {
           refreshing={loading}
           onRefresh={load}
         />
-      )}
+      ) : null}
     </View>
   );
 }

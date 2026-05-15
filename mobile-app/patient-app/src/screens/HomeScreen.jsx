@@ -58,7 +58,7 @@ export default function HomeScreen({ navigation }) {
   };
 
   return (
-    <View style={s.container}>
+    <ScrollView style={s.container} contentContainerStyle={{ paddingBottom: 32 }} showsVerticalScrollIndicator={false}>
       <StatusBar barStyle="light-content" backgroundColor="#0f172a" />
 
       {/* Hero Background */}
@@ -152,6 +152,22 @@ export default function HomeScreen({ navigation }) {
         </View>
       </Animated.View>
 
+      {/* Independent Riders CTA */}
+      <TouchableOpacity
+        style={s.ridersCta}
+        onPress={() => navigation.navigate('RidersTab')}>
+        <View style={s.ordersCtaLeft}>
+          <View style={[s.ordersCtaIcon, { backgroundColor: '#eef2ff' }]}>
+            <Text style={{ fontSize: 24 }}>🛵</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.ridersCtaTitle}>Find Independent Riders</Text>
+            <Text style={s.ridersCtaSub}>See nearest approved riders within 10 km</Text>
+          </View>
+        </View>
+        <Text style={s.ordersCtaArrow}>›</Text>
+      </TouchableOpacity>
+
       {/* Orders CTA */}
       <TouchableOpacity
         style={s.ordersCta}
@@ -167,7 +183,7 @@ export default function HomeScreen({ navigation }) {
         </View>
         <Text style={s.ordersCtaArrow}>›</Text>
       </TouchableOpacity>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -204,7 +220,10 @@ const s = StyleSheet.create({
   quickChip:        { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#f8fafc', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1, borderColor: '#e2e8f0' },
   quickChipIcon:    { fontSize: 14 },
   quickChipName:    { fontSize: 13, fontWeight: '600', color: '#334155' },
-  ordersCta:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fff', marginHorizontal: 16, marginTop: 12, borderRadius: 20, padding: 18, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 12, elevation: 3 },
+  ridersCta:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fff', marginHorizontal: 16, marginTop: 12, borderRadius: 20, padding: 18, borderWidth: 2, borderColor: '#c7d2fe', shadowColor: '#6366f1', shadowOpacity: 0.12, shadowRadius: 12, elevation: 4 },
+  ridersCtaTitle:   { fontSize: 16, fontWeight: '800', color: '#312e81' },
+  ridersCtaSub:     { fontSize: 12, color: '#6366f1', marginTop: 2, fontWeight: '600' },
+  ordersCta:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fff', marginHorizontal: 16, marginTop: 10, borderRadius: 20, padding: 18, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 12, elevation: 3 },
   ordersCtaLeft:    { flexDirection: 'row', alignItems: 'center', gap: 14 },
   ordersCtaIcon:    { width: 52, height: 52, backgroundColor: '#f0fdf4', borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   ordersCtaTitle:   { fontSize: 15, fontWeight: '700', color: '#0f172a' },

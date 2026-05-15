@@ -68,13 +68,20 @@ function firstLanIPv4() {
   return null;
 }
 
-const server = app.listen(PORT, HOST, () => {
+const http = require('http');
+const { initSocket } = require('./socket');
+
+const httpServer = http.createServer(app);
+initSocket(httpServer, app);
+
+httpServer.listen(PORT, HOST, () => {
   const lan = firstLanIPv4();
-  console.log(`server is running on port ${PORT}`)
+  console.log(`server is running on port ${PORT}`);
+  if (lan) console.log(`LAN: http://${lan}:${PORT}`);
 });
 
 process.on('SIGTERM', () => {
-  server.close(() => process.exit(0));
+  httpServer.close(() => process.exit(0));
 });
 
 module.exports = app;

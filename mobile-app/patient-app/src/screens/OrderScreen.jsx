@@ -26,13 +26,16 @@ export default function OrderScreen({ route, navigation }) {
   const [delAddr,    setDelAddr]   = useState('');
   const [locLoading, setLocLoad]   = useState(false);
   const [placing,    setPlacing]   = useState(false);
+  const [deliveryMode, setDeliveryMode] = useState('independent'); // 'pharmacy' | 'independent'
   const [suggestedRiders, setSuggestedRiders] = useState([]);
+  const [independentRiders, setIndependentRiders] = useState([]);
+  const [estimatedDeliveryFee, setEstimatedDeliveryFee] = useState(null);
   const [ridersLoading, setRidersLoading] = useState(true);
   const [ridersError,  setRidersError]  = useState('');
   const [hasToken,    setHasToken]    = useState(false);
   const [selectedRiderId, setSelectedRiderId] = useState(null);
 
-  const loadRiders = async (signalCancelled) => {
+  const loadPharmacyRiders = async (signalCancelled) => {
     setRidersLoading(true);
     setRidersError('');
     try {
@@ -58,7 +61,39 @@ export default function OrderScreen({ route, navigation }) {
       if (!signalCancelled()) {
         setSuggestedRiders([]);
         setSelectedRiderId(null);
-        setRidersError(e.response?.data?.message || e.message || 'Could not load riders. Check your network and API URL in src/services/api.js');
+        setRidersError(e.response?.data?.message || e.message || 'Could not load riders.');
+      }
+    } finally {
+      if (!signalCancelled()) setRidersLoading(false);
+    }
+  };
+
+  const loadIndependentRiders = async (signalCancelled) => {
+    setRidersLoading(true);
+    setRidersError('');
+    setEstimatedDeliveryFee(null);
+    try {
+      const token = await AsyncStorage.getItem('token');
+      setHasToken(!!token);
+      if (!token) {
+        setIndependentRiders([]);
+        return;
+      }
+      if (!pharmacyMongoId) {
+        setRidersError('Missing pharmacy id.');
+        setIndependentRiders([]);
+        return;
+      }
+      const lat = delLoc?.latitude;
+      const lng = delLoc?.longitude;
+      const res = await orderAPI.getNearbyIndependentRiders(pharmacyMongoId, lat, lng);
+      if (signalCancelled()) return;
+      setIndependentRiders(res.data.riders || []);
+      setEstimatedDeliveryFee(res.data.estimatedDeliveryFee ?? null);
+    } catch (e) {
+      if (!signalCancelled()) {
+        setIndependentRiders([]);
+        setRidersError(e.response?.data?.message || e.message || 'Could not load independent riders.');
       }
     } finally {
       if (!signalCancelled()) setRidersLoading(false);
@@ -68,9 +103,13 @@ export default function OrderScreen({ route, navigation }) {
   useEffect(() => {
     let cancelled = false;
     const signal = () => cancelled;
-    loadRiders(signal);
+    if (deliveryMode === 'independent') {
+      loadIndependentRiders(signal);
+    } else {
+      loadPharmacyRiders(signal);
+    }
     return () => { cancelled = true; };
-  }, [pharmacyMongoId]);
+  }, [pharmacyMongoId, deliveryMode, delLoc?.latitude, delLoc?.longitude]);
 
   const maxQty = Math.min(medicine.quantity, 99);
   const total  = (medicine.price * qty).toFixed(0);
@@ -125,7 +164,8 @@ export default function OrderScreen({ route, navigation }) {
           address:     delAddr,
         },
         totalAmount: medicine.price * qty,
-        preferredRiderId: selectedRiderId || undefined,
+        riderType: deliveryMode === 'independent' ? 'independent' : 'pharmacy',
+        preferredRiderId: deliveryMode === 'pharmacy' ? (selectedRiderId || undefined) : undefined,
       });
       const oid = String(res.data.order._id);
       const rootNav = getRootNavigation(navigation);
@@ -156,6 +196,33 @@ export default function OrderScreen({ route, navigation }) {
       </View>
 
       <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+        {/* Delivery mode — first thing on screen */}
+        <View style={s.deliveryHero}>
+          <Text style={s.deliveryHeroTitle}>Choose delivery type</Text>
+          <View style={s.modeRow}>
+            <TouchableOpacity
+              style={[s.modeBtnLarge, deliveryMode === 'independent' && s.modeBtnLargeInd]}
+              onPress={() => { setDeliveryMode('independent'); setSelectedRiderId(null); }}
+            >
+              <Text style={s.modeBtnLargeIcon}>🛵</Text>
+              <Text style={[s.modeBtnLargeTxt, deliveryMode === 'independent' && s.modeBtnLargeTxtOn]}>
+                Independent rider
+              </Text>
+              <Text style={s.modeBtnLargeSub}>Nearest riders near pharmacy</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.modeBtnLarge, deliveryMode === 'pharmacy' && s.modeBtnLargePharm]}
+              onPress={() => { setDeliveryMode('pharmacy'); setSelectedRiderId(null); }}
+            >
+              <Text style={s.modeBtnLargeIcon}>🏥</Text>
+              <Text style={[s.modeBtnLargeTxt, deliveryMode === 'pharmacy' && s.modeBtnLargeTxtOn]}>
+                Pharmacy rider
+              </Text>
+              <Text style={s.modeBtnLargeSub}>Free delivery</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
         {/* Pharmacy Card */}
         <View style={s.section}>
           <Text style={s.sectionLabel}>FROM PHARMACY</Text>
@@ -174,62 +241,132 @@ export default function OrderScreen({ route, navigation }) {
           </View>
         </View>
 
-        {/* Rider choice — placed high so it is visible without scrolling past everything */}
+        {/* Delivery Location — before rider search so independent fee estimate works */}
         <View style={s.section}>
-          <View style={s.riderBanner}>
-            <Text style={s.riderBannerTitle}>🛵 Choose a delivery rider</Text>
-            <Text style={s.riderBannerSub}>Optional. Suggested by rating. You can let the pharmacy pick instead.</Text>
-          </View>
+          <Text style={s.sectionLabel}>DELIVERY LOCATION</Text>
+          <TouchableOpacity style={s.locCard} onPress={getLocation} disabled={locLoading}>
+            <View style={[s.infoCardIcon, { backgroundColor: delLoc ? '#f0fdf4' : '#fff7ed' }]}>
+              {locLoading
+                ? <ActivityIndicator size="small" color="#10b981" />
+                : <Text style={{ fontSize: 24 }}>{delLoc ? '✅' : '📍'}</Text>}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.infoCardTitle}>
+                {delLoc ? 'Location Set' : 'Set Delivery Location'}
+              </Text>
+              <Text style={s.infoCardSub} numberOfLines={2}>
+                {delAddr || 'Tap to use your current GPS location'}
+              </Text>
+            </View>
+            <Text style={[s.distTxt, { color: '#10b981' }]}>
+              {delLoc ? 'Change' : 'Set →'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Rider list for selected delivery type */}
+        <View style={s.section}>
+          <Text style={s.sectionLabel}>
+            {deliveryMode === 'independent' ? 'INDEPENDENT RIDERS NEARBY' : 'PHARMACY RIDERS'}
+          </Text>
+          {deliveryMode === 'independent' && (
+            <View style={s.indBanner}>
+              <Text style={s.indBannerTxt}>
+                Shows approved independent riders within 10 km of the pharmacy (nearest first).
+                {!delLoc ? ' Set your delivery location above for an estimated delivery fee.' : ''}
+                {estimatedDeliveryFee != null ? ` Est. fee: Rs.${estimatedDeliveryFee}` : ''}
+              </Text>
+            </View>
+          )}
+
           {ridersLoading ? (
             <View style={s.riderLoading}><ActivityIndicator color="#10b981" /><Text style={s.riderLoadingTxt}>Loading riders…</Text></View>
           ) : ridersError ? (
             <View style={s.riderErrorBox}>
               <Text style={s.riderErrorTxt}>{ridersError}</Text>
-              <TouchableOpacity style={s.riderRetryBtn} onPress={() => loadRiders(() => false)}>
+              <TouchableOpacity
+                style={s.riderRetryBtn}
+                onPress={() => (deliveryMode === 'independent' ? loadIndependentRiders(() => false) : loadPharmacyRiders(() => false))}
+              >
                 <Text style={s.riderRetryTxt}>Retry</Text>
               </TouchableOpacity>
             </View>
           ) : !hasToken ? (
             <View style={s.riderLoginBox}>
               <Text style={s.riderLoginTxt}>
-                Log in from the <Text style={{ fontWeight: '800', color: '#047857' }}>Profile</Text> tab to see rider suggestions. You can still set delivery and place an order after logging in.
+                Log in from the <Text style={{ fontWeight: '800', color: '#047857' }}>Profile</Text> tab to see riders. You can still place an order after logging in.
               </Text>
             </View>
-          ) : suggestedRiders.length === 0 ? (
-            <Text style={s.riderEmpty}>This pharmacy has no active riders listed yet. The pharmacy will assign someone when they accept your order.</Text>
+          ) : deliveryMode === 'pharmacy' ? (
+            suggestedRiders.length === 0 ? (
+              <Text style={s.riderEmpty}>No pharmacy riders listed yet. The pharmacy will assign someone when they accept your order.</Text>
+            ) : (
+              <>
+                <Text style={s.riderHint}>Tap a rider to select. Highest-rated first.</Text>
+                {suggestedRiders.map(r => {
+                  const rid = String(r._id);
+                  const sel = selectedRiderId != null && String(selectedRiderId) === rid;
+                  const rc = r.riderRatingCount || 0;
+                  const avg = r.averageRiderRating != null ? r.averageRiderRating : 0;
+                  const stars = rc > 0 ? `${avg.toFixed(1)} ★ (${rc} reviews)` : 'New — no ratings yet';
+                  return (
+                    <TouchableOpacity
+                      key={rid}
+                      style={[s.riderCard, sel && s.riderCardSel]}
+                      onPress={() => setSelectedRiderId(r._id)}
+                      activeOpacity={0.85}
+                    >
+                      <View style={s.riderAvatar}><Text style={s.riderAvatarTxt}>{(r.name || '?')[0].toUpperCase()}</Text></View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.riderName}>{r.name}</Text>
+                        <Text style={s.riderMeta}>{r.phone}</Text>
+                        <Text style={s.riderStars}>{stars}</Text>
+                      </View>
+                      <View style={[s.riderRadio, sel && s.riderRadioSel]}>{sel ? <Text style={s.riderRadioDot}>✓</Text> : null}</View>
+                    </TouchableOpacity>
+                  );
+                })}
+                <TouchableOpacity
+                  style={[s.pharmacyPick, selectedRiderId === null && s.riderCardSel]}
+                  onPress={() => setSelectedRiderId(null)}
+                >
+                  <Text style={s.riderName}>Let the pharmacy assign</Text>
+                  <Text style={s.riderMeta}>Pharmacy picks a rider when they accept.</Text>
+                </TouchableOpacity>
+              </>
+            )
+          ) : independentRiders.length === 0 ? (
+            <Text style={s.riderEmpty}>
+              No independent riders online near this pharmacy right now. You can still place the order — after the pharmacy accepts, request riders from order tracking.
+            </Text>
           ) : (
             <>
-              <Text style={s.riderHint}>Tap a rider to select. Highest-rated appears first.</Text>
-              {suggestedRiders.map(r => {
-                const rid = String(r._id);
-                const sel = selectedRiderId != null && String(selectedRiderId) === rid;
+              <Text style={s.riderHint}>Nearest independent riders (by distance to pharmacy)</Text>
+              {independentRiders.map((r, idx) => {
                 const rc = r.riderRatingCount || 0;
                 const avg = r.averageRiderRating != null ? r.averageRiderRating : 0;
                 const stars = rc > 0 ? `${avg.toFixed(1)} ★ (${rc} reviews)` : 'New — no ratings yet';
+                const dist = r.distanceKm != null ? `${r.distanceKm} km from pickup` : '';
                 return (
-                  <TouchableOpacity
-                    key={rid}
-                    style={[s.riderCard, sel && s.riderCardSel]}
-                    onPress={() => setSelectedRiderId(r._id)}
-                    activeOpacity={0.85}
-                  >
-                    <View style={s.riderAvatar}><Text style={s.riderAvatarTxt}>{(r.name || '?')[0].toUpperCase()}</Text></View>
+                  <View key={String(r._id)} style={[s.riderCard, s.riderCardInd]}>
+                    {idx === 0 && (
+                      <View style={s.nearestBadge}><Text style={s.nearestBadgeTxt}>Nearest</Text></View>
+                    )}
+                    <View style={[s.riderAvatar, s.riderAvatarInd]}>
+                      <Text style={[s.riderAvatarTxt, { color: '#4338ca' }]}>{(r.name || '?')[0].toUpperCase()}</Text>
+                    </View>
                     <View style={{ flex: 1 }}>
                       <Text style={s.riderName}>{r.name}</Text>
-                      <Text style={s.riderMeta}>{r.phone}</Text>
+                      <Text style={s.riderMeta}>{dist || r.phone}</Text>
                       <Text style={s.riderStars}>{stars}</Text>
                     </View>
-                    <View style={[s.riderRadio, sel && s.riderRadioSel]}>{sel ? <Text style={s.riderRadioDot}>✓</Text> : null}</View>
-                  </TouchableOpacity>
+                    <Text style={s.indTag}>Independent</Text>
+                  </View>
                 );
               })}
-              <TouchableOpacity
-                style={[s.pharmacyPick, selectedRiderId === null && s.riderCardSel]}
-                onPress={() => setSelectedRiderId(null)}
-              >
-                <Text style={s.riderName}>Let the pharmacy assign</Text>
-                <Text style={s.riderMeta}>No preferred rider — pharmacy chooses when they accept.</Text>
-              </TouchableOpacity>
+              <Text style={s.riderHint}>
+                After you place the order and the pharmacy accepts it, nearby riders will be notified to pick up your delivery.
+              </Text>
             </>
           )}
         </View>
@@ -282,29 +419,6 @@ export default function OrderScreen({ route, navigation }) {
           </View>
         </View>
 
-        {/* Delivery Location */}
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>DELIVERY LOCATION</Text>
-          <TouchableOpacity style={s.locCard} onPress={getLocation} disabled={locLoading}>
-            <View style={[s.infoCardIcon, { backgroundColor: delLoc ? '#f0fdf4' : '#fff7ed' }]}>
-              {locLoading
-                ? <ActivityIndicator size="small" color="#10b981" />
-                : <Text style={{ fontSize: 24 }}>{delLoc ? '✅' : '📍'}</Text>}
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.infoCardTitle}>
-                {delLoc ? 'Location Set' : 'Set Delivery Location'}
-              </Text>
-              <Text style={s.infoCardSub} numberOfLines={2}>
-                {delAddr || 'Tap to use your current GPS location'}
-              </Text>
-            </View>
-            <Text style={[s.distTxt, { color: '#10b981' }]}>
-              {delLoc ? 'Change' : 'Set →'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
         {/* Order Summary */}
         <View style={s.summaryCard}>
           <Text style={s.summaryTitle}>Order Summary</Text>
@@ -316,7 +430,25 @@ export default function OrderScreen({ route, navigation }) {
             <Text style={s.summaryKey}>Quantity</Text>
             <Text style={s.summaryVal}>× {qty}</Text>
           </View>
-          <View style={s.summaryDivider} />
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
+            <Text style={{ color: '#94a3b8', fontSize: 13 }}>Medicines Total</Text>
+            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 15 }}>Rs.{total}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
+            <Text style={{ color: '#94a3b8', fontSize: 13 }}>Delivery Fee</Text>
+            <Text style={{
+              color: deliveryMode === 'pharmacy' ? '#10b981' : '#f59e0b',
+              fontSize: 13,
+              fontWeight: deliveryMode === 'pharmacy' ? '700' : '400',
+            }}>
+              {deliveryMode === 'pharmacy'
+                ? 'Free'
+                : (estimatedDeliveryFee != null
+                  ? `Rs.${estimatedDeliveryFee} (est.)`
+                  : 'Added when rider accepts')}
+            </Text>
+          </View>
+          <View style={[s.summaryDivider, { marginVertical: 8 }]} />
           <View style={s.summaryRow}>
             <Text style={[s.summaryKey, { fontWeight: '700', color: '#0f172a' }]}>Total Amount</Text>
             <Text style={s.summaryTotal}>Rs.{total}</Text>
@@ -405,4 +537,21 @@ const s = StyleSheet.create({
   riderRadioSel: { borderColor: '#10b981', backgroundColor: '#10b981' },
   riderRadioDot: { color: '#fff', fontSize: 14, fontWeight: '800' },
   pharmacyPick:  { backgroundColor: '#fff', padding: 14, borderRadius: 16, borderWidth: 2, borderColor: 'transparent' },
+  deliveryHero:  { backgroundColor: '#312e81', borderRadius: 20, padding: 16, marginBottom: 16 },
+  deliveryHeroTitle: { fontSize: 14, fontWeight: '800', color: '#e0e7ff', marginBottom: 12, letterSpacing: 0.5 },
+  modeRow:       { flexDirection: 'row', gap: 10 },
+  modeBtnLarge:  { flex: 1, padding: 14, borderRadius: 14, backgroundColor: '#1e1b4b', borderWidth: 2, borderColor: '#4338ca', alignItems: 'center' },
+  modeBtnLargeInd: { borderColor: '#a5b4fc', backgroundColor: '#4338ca' },
+  modeBtnLargePharm: { borderColor: '#6ee7b7', backgroundColor: '#047857' },
+  modeBtnLargeIcon: { fontSize: 28, marginBottom: 6 },
+  modeBtnLargeTxt: { fontSize: 13, fontWeight: '800', color: '#c7d2fe', textAlign: 'center' },
+  modeBtnLargeTxtOn: { color: '#fff' },
+  modeBtnLargeSub: { fontSize: 10, color: '#a5b4fc', marginTop: 4, textAlign: 'center' },
+  indBanner:     { backgroundColor: '#eef2ff', borderRadius: 12, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#c7d2fe' },
+  indBannerTxt:  { fontSize: 12, color: '#4338ca', lineHeight: 18 },
+  riderCardInd:  { borderColor: '#e0e7ff', backgroundColor: '#fafafa' },
+  riderAvatarInd:{ backgroundColor: '#e0e7ff' },
+  indTag:        { fontSize: 10, fontWeight: '800', color: '#6366f1', backgroundColor: '#eef2ff', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, overflow: 'hidden' },
+  nearestBadge:  { position: 'absolute', top: 8, right: 8, backgroundColor: '#6366f1', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, zIndex: 1 },
+  nearestBadgeTxt: { color: '#fff', fontSize: 10, fontWeight: '800' },
 });

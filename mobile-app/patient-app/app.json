@@ -1,38 +1,57 @@
 {
   "expo": {
     "name": "MediStock Tracker",
-    "slug": "medistock-tracker-patient",
+    "slug": "medistocktracker",
     "version": "1.0.0",
+    "scheme": "com.medistock.patient",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0f172a"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.medistock.patient",
       "config": {
         "googleMapsApiKey": "AIzaSyC4qS9j0CVU4QvLqWWNr7jh4Vx988IhYs4"
+      },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
-
     "android": {
       "package": "com.medistock.patient",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0f172a"
       },
       "config": {
         "googleMaps": {
           "apiKey": "AIzaSyC4qS9j0CVU4QvLqWWNr7jh4Vx988IhYs4"
         }
-      }
+      },
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
-
     "plugins": [
       [
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "MediStock Tracker needs your location to show nearby pharmacies."
         }
-      ]
-    ]
+      ],
+      "expo-notifications"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "6c7f40bc-4973-4348-8761-4f960ff89c8e"
+      }
+    },
+    "owner": "medistocktracker"
   }
 }

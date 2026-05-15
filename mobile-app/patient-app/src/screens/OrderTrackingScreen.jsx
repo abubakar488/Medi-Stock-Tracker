@@ -4,7 +4,7 @@ import {
   ScrollView, ActivityIndicator, Modal, TextInput, Alert,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { orderAPI, ratingAPI } from '../services/api';
+import { orderAPI, ratingAPI, deliveryJobAPI } from '../services/api';
 
 const STEPS = [
   { key: 'placed',     icon: '📋', label: 'Order Placed',        desc: 'Your order has been sent to the pharmacy' },
@@ -57,6 +57,12 @@ export default function OrderTrackingScreen({ route, navigation }) {
   const [submitting, setSub]    = useState(false);
   const [cancelling, setCancel] = useState(false);
   const [riderStars, setRiderStars] = useState(0);
+  const [deliveryOtp, setDeliveryOtp] = useState('');
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [deliveryJob, setDeliveryJob] = useState(null);
+  const [nearbyRiders, setNearbyRiders] = useState([]);
+  const [ridersLoading, setRidersLoading] = useState(false);
+  const [requestingJob, setRequestingJob] = useState(false);
 
   const load = useCallback(async () => {
     if (!orderId) {
@@ -68,7 +74,27 @@ export default function OrderTrackingScreen({ route, navigation }) {
     setErr('');
     try {
       const res = await orderAPI.getById(orderId);
-      setOrder(res.data.order);
+      const o = res.data.order;
+      setOrder(o);
+      setDeliveryJob(res.data.deliveryJob || null);
+
+      if (o?.riderType === 'independent' && o.status === 'accepted' && !o.riderId) {
+        setRidersLoading(true);
+        try {
+          const coords = o.deliveryLocation?.coordinates;
+          const lng = coords?.[0];
+          const lat = coords?.[1];
+          const phId = o.pharmacyId?._id || o.pharmacyId;
+          const ridersRes = await orderAPI.getNearbyIndependentRiders(phId, lat, lng);
+          setNearbyRiders(ridersRes.data.riders || []);
+        } catch {
+          setNearbyRiders([]);
+        } finally {
+          setRidersLoading(false);
+        }
+      } else {
+        setNearbyRiders([]);
+      }
     } catch (err) {
       setOrder(null);
       const msg = err.response?.data?.message
@@ -88,6 +114,22 @@ export default function OrderTrackingScreen({ route, navigation }) {
       return () => clearInterval(interval);
     }, [orderId, load])
   );
+
+  const requestIndependentRider = async () => {
+    setRequestingJob(true);
+    try {
+      const res = await deliveryJobAPI.create(orderId);
+      Alert.alert(
+        'Riders notified',
+        `Delivery fee: Rs.${res.data.job?.deliveryFee ?? '—'}. Nearby independent riders can accept your job.`
+      );
+      await load();
+    } catch (err) {
+      Alert.alert('Could not request rider', err.response?.data?.message || 'Please try again.');
+    } finally {
+      setRequestingJob(false);
+    }
+  };
 
   const cancelOrder = () => {
     Alert.alert(
@@ -135,6 +177,24 @@ export default function OrderTrackingScreen({ route, navigation }) {
     } catch (err) {
       Alert.alert('Error', err.response?.data?.message || 'Could not submit rating.');
     } finally { setSub(false); }
+  };
+
+  const handleVerifyDeliveryOtp = async () => {
+    if (!deliveryOtp || deliveryOtp.length !== 6) {
+      Alert.alert('Error', 'Please enter the 6-digit OTP.');
+      return;
+    }
+    setVerifyingOtp(true);
+    try {
+      await orderAPI.verifyDeliveryOtp(order._id, { otp: deliveryOtp });
+      await load();
+      Alert.alert('Success', 'Order delivered successfully!');
+      setDeliveryOtp('');
+    } catch (err) {
+      Alert.alert('Error', err.response?.data?.message || 'Invalid OTP. Try again.');
+    } finally {
+      setVerifyingOtp(false);
+    }
   };
 
   if (!orderId) {
@@ -238,6 +298,39 @@ export default function OrderTrackingScreen({ route, navigation }) {
           </View>
         )}
 
+        {order.status === 'reached' && (
+          <View style={{ backgroundColor: '#1e293b', borderRadius: 20, padding: 18, marginTop: 12, borderWidth: 1, borderColor: '#f59e0b' }}>
+            <Text style={{ color: '#f59e0b', fontWeight: '800', fontSize: 16, marginBottom: 8 }}>
+              Rider Has Arrived!
+            </Text>
+            <Text style={{ color: '#94a3b8', fontSize: 13, marginBottom: 16 }}>
+              The rider has sent an OTP via SMS. Enter it below to receive your order.
+            </Text>
+            <TextInput
+              style={{
+                backgroundColor: '#0f172a', borderRadius: 12, padding: 14,
+                color: '#fff', fontSize: 20, fontWeight: '800', textAlign: 'center',
+                letterSpacing: 8, borderWidth: 1, borderColor: '#334155', marginBottom: 12,
+              }}
+              placeholder="Enter OTP"
+              placeholderTextColor="#475569"
+              keyboardType="numeric"
+              maxLength={6}
+              value={deliveryOtp}
+              onChangeText={setDeliveryOtp}
+            />
+            <TouchableOpacity
+              style={{ backgroundColor: '#10b981', padding: 14, borderRadius: 12, alignItems: 'center' }}
+              onPress={handleVerifyDeliveryOtp}
+              disabled={verifyingOtp}
+            >
+              {verifyingOtp
+                ? <ActivityIndicator color="#fff" />
+                : <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Verify & Receive Order</Text>}
+            </TouchableOpacity>
+          </View>
+        )}
+
         {canPatientCancel && (
           <TouchableOpacity
             style={[st.cancelBtn, cancelling && { opacity: 0.6 }]}
@@ -248,6 +341,58 @@ export default function OrderTrackingScreen({ route, navigation }) {
               ? <ActivityIndicator color="#b91c1c" />
               : <Text style={st.cancelBtnTxt}>Cancel order</Text>}
           </TouchableOpacity>
+        )}
+
+        {/* Independent rider — find nearest after pharmacy accepts */}
+        {order.riderType === 'independent' && order.status === 'accepted' && !order.riderId && (
+          <View style={st.indCard}>
+            <Text style={st.indCardTitle}>🛵 Independent rider delivery</Text>
+            <Text style={st.indCardSub}>
+              Find the nearest approved independent riders near the pharmacy and notify them to pick up your order.
+            </Text>
+
+            {deliveryJob?.status === 'pending' && (
+              <View style={st.indPendingBox}>
+                <ActivityIndicator color="#6366f1" size="small" />
+                <Text style={st.indPendingTxt}>
+                  Waiting for a rider to accept… Fee Rs.{deliveryJob.deliveryFee} • {deliveryJob.distanceKm} km
+                </Text>
+              </View>
+            )}
+
+            {ridersLoading ? (
+              <ActivityIndicator color="#6366f1" style={{ marginVertical: 12 }} />
+            ) : nearbyRiders.length > 0 ? (
+              <>
+                <Text style={st.indListLabel}>Nearest riders (online)</Text>
+                {nearbyRiders.slice(0, 5).map((r, i) => (
+                  <View key={String(r._id)} style={st.indRiderRow}>
+                    <Text style={st.indRiderName}>
+                      {i === 0 ? '★ ' : ''}{r.name}
+                      {r.distanceKm != null ? ` · ${r.distanceKm} km` : ''}
+                    </Text>
+                    <Text style={st.indRiderMeta}>
+                      {(r.averageRiderRating || 0).toFixed(1)} ★ · {r.riderRatingCount || 0} reviews
+                    </Text>
+                  </View>
+                ))}
+              </>
+            ) : (
+              <Text style={st.indEmpty}>No independent riders online within 10 km right now. Try again in a few minutes.</Text>
+            )}
+
+            {!deliveryJob && (
+              <TouchableOpacity
+                style={[st.indRequestBtn, requestingJob && { opacity: 0.6 }]}
+                onPress={requestIndependentRider}
+                disabled={requestingJob}
+              >
+                {requestingJob
+                  ? <ActivityIndicator color="#fff" />
+                  : <Text style={st.indRequestBtnTxt}>Notify nearest independent riders</Text>}
+              </TouchableOpacity>
+            )}
+          </View>
         )}
 
         {/* Rider Info */}
@@ -278,6 +423,17 @@ export default function OrderTrackingScreen({ route, navigation }) {
               <Text style={st.infoVal}>Rs.{m.totalPrice}</Text>
             </View>
           ))}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
+            <Text style={{ color: '#94a3b8', fontSize: 13 }}>Delivery Fee</Text>
+            <Text style={{
+              color: order.riderType === 'pharmacy' || !order.deliveryFee ? '#10b981' : '#f59e0b',
+              fontWeight: '700',
+            }}>
+              {order.riderType === 'pharmacy' || !order.deliveryFee
+                ? 'Free'
+                : `Rs.${order.deliveryFee}`}
+            </Text>
+          </View>
           <View style={st.totalRow}>
             <Text style={[st.infoKey, { fontWeight: '700', color: '#0f172a' }]}>Total Paid</Text>
             <Text style={st.totalVal}>Rs.{order.totalAmount}</Text>
@@ -404,4 +560,16 @@ const st = StyleSheet.create({
   errTxt:      { color: '#64748b', fontSize: 15, textAlign: 'center', paddingHorizontal: 24, lineHeight: 22 },
   retryBtn:    { marginTop: 16, backgroundColor: '#10b981', paddingHorizontal: 24, paddingVertical: 12, borderRadius: 14 },
   retryBtnTxt: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  indCard:       { backgroundColor: '#eef2ff', borderRadius: 20, padding: 18, borderWidth: 1, borderColor: '#c7d2fe' },
+  indCardTitle:  { fontSize: 16, fontWeight: '800', color: '#312e81', marginBottom: 6 },
+  indCardSub:    { fontSize: 13, color: '#4338ca', lineHeight: 20, marginBottom: 12 },
+  indPendingBox: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', padding: 12, borderRadius: 12, marginBottom: 12 },
+  indPendingTxt: { flex: 1, fontSize: 13, color: '#4338ca', fontWeight: '600' },
+  indListLabel:  { fontSize: 12, fontWeight: '700', color: '#6366f1', marginBottom: 8 },
+  indRiderRow:   { backgroundColor: '#fff', padding: 12, borderRadius: 12, marginBottom: 8 },
+  indRiderName:  { fontSize: 14, fontWeight: '700', color: '#0f172a' },
+  indRiderMeta:  { fontSize: 12, color: '#64748b', marginTop: 2 },
+  indEmpty:      { fontSize: 13, color: '#64748b', marginBottom: 12, lineHeight: 20 },
+  indRequestBtn: { backgroundColor: '#6366f1', paddingVertical: 14, borderRadius: 14, alignItems: 'center', marginTop: 4 },
+  indRequestBtnTxt: { color: '#fff', fontWeight: '800', fontSize: 15 },
 });

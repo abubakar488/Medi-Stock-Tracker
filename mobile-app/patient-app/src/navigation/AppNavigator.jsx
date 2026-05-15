@@ -10,6 +10,9 @@ import OrderScreen           from '../screens/OrderScreen';
 import OrderTrackingScreen   from '../screens/OrderTrackingScreen';
 import OrderHistoryScreen    from '../screens/OrderHistoryScreen';
 import ProfileScreen         from '../screens/ProfileScreen';
+import IndependentRidersScreen from '../screens/IndependentRidersScreen';
+import RequestErrandScreen from '../screens/RequestErrandScreen';
+import ErrandTrackScreen from '../screens/ErrandTrackScreen';
 
 const Tab   = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -33,6 +36,16 @@ function HomeStack() {
       <Stack.Screen name="Home"          component={HomeScreen} />
       <Stack.Screen name="SearchResults" component={SearchResultsScreen} />
       <Stack.Screen name="Order"         component={OrderScreen} />
+      <Stack.Screen name="NearbyRiders"  component={IndependentRidersScreen} />
+    </Stack.Navigator>
+  );
+}
+
+function RidersStack() {
+  return (
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="RiderList" component={IndependentRidersScreen} />
+      <Stack.Screen name="RequestErrand" component={RequestErrandScreen} />
     </Stack.Navigator>
   );
 }
@@ -71,6 +84,14 @@ function MainTabs() {
         }}
       />
       <Tab.Screen
+        name="RidersTab"
+        component={RidersStack}
+        options={{
+          title: 'Riders',
+          tabBarIcon: ({ focused }) => <TabIcon icon="🛵" focused={focused} />,
+        }}
+      />
+      <Tab.Screen
         name="OrdersTab"
         component={OrderHistoryScreen}
         options={{
@@ -96,6 +117,7 @@ export default function AppNavigator() {
       <Root.Navigator screenOptions={{ headerShown: false }}>
         <Root.Screen name="Main" component={MainTabs} />
         <Root.Screen name="OrderTracking" component={OrderTrackingScreen} />
+        <Root.Screen name="ErrandTrack" component={ErrandTrackScreen} />
       </Root.Navigator>
     </NavigationContainer>
   );

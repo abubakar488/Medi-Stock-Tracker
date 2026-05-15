@@ -71,8 +71,31 @@ export const riderAuthAPI = {
 
 export const riderOrderAPI = {
   getAssigned: () => api.get('/order/rider'),
+  getHistory: () => api.get('/order/rider/history'),
   getById: (id) => api.get(`/order/${id}`),
   updateStatus: (id, data) => api.put(`/order/${id}/status`, data),
+  sendDeliveryOtp: (id) => api.post(`/order/${id}/send-delivery-otp`),
+  verifyDeliveryOtp: (id, data) => api.post(`/order/${id}/verify-delivery-otp`, data),
+};
+
+export const riderCashAPI = {
+  recordCollection: (orderId, amountCollected) =>
+    api.patch(`/cashlog/order/${orderId}/collect`, { amountCollected }),
+  getMyLogs: () => api.get('/cashlog/rider/mine'),
+};
+
+export const riderProfileAPI = {
+  updateLocation: (longitude, latitude) =>
+    api.patch('/rider/location', { longitude, latitude }),
+};
+
+export const riderErrandAPI = {
+  getList: () => api.get('/errand/rider'),
+  getById: (id) => api.get(`/errand/${id}`),
+  accept: (id) => api.patch(`/errand/${id}/accept`),
+  updateStatus: (id, status) => api.patch(`/errand/${id}/status`, { status }),
+  getMessages: (id) => api.get(`/errand/${id}/messages`),
+  sendMessage: (id, text) => api.post(`/errand/${id}/messages`, { text }),
 };
 
 export default api;

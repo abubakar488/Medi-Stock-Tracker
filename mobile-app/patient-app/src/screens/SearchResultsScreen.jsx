@@ -125,7 +125,7 @@ function LocationModal({ visible, pharmacy, onClose }) {
 }
 
 // ── Medicine Variant Row ───────────────────────────────────────────────────────
-function MedicineVariant({ med, onBuy, pharmacy, isFirst }) {
+function MedicineVariant({ med, onBuy, onBookRider, pharmacy, isFirst }) {
 const normalizedMed = {
     ...med,
     id: med.medicineId || med.id || med._id || '',
@@ -158,13 +158,18 @@ const normalizedMed = {
           <Text style={s.buyBtnIcon}>🛒</Text>
           <Text style={s.buyBtnTxt}>Buy Now</Text>
         </TouchableOpacity>
+        {onBookRider && (
+          <TouchableOpacity style={s.riderBtn} onPress={() => onBookRider(pharmacy, med)}>
+            <Text style={s.riderBtnTxt}>🛵 Book rider</Text>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   );
 }
 
 // ── Pharmacy Result Card ───────────────────────────────────────────────────────
-function PharmacyCard({ item, onBuy, onViewLocation, onShare, rank }) {
+function PharmacyCard({ item, onBuy, onBookRider, onViewLocation, onShare, rank }) {
   return (
     <View style={s.card}>
       {/* Rank indicator for top 3 */}
@@ -198,6 +203,7 @@ function PharmacyCard({ item, onBuy, onViewLocation, onShare, rank }) {
           med={med}
           pharmacy={item}
           onBuy={onBuy}
+          onBookRider={onBookRider}
           isFirst={idx === 0}
         />
       ))}
@@ -260,6 +266,10 @@ export default function SearchResultsScreen({ route, navigation }) {
     navigation.navigate('Order', { pharmacy, medicine, query });
   };
 
+  const handleBookRider = (pharmacy, medicine) => {
+    navigation.navigate('NearbyRiders', { pharmacy, medicine });
+  };
+
   return (
     <View style={s.screen}>
       <StatusBar barStyle="light-content" backgroundColor="#0f172a" />
@@ -319,6 +329,7 @@ export default function SearchResultsScreen({ route, navigation }) {
               item={item}
               rank={index + 1}
               onBuy={handleBuy}
+              onBookRider={handleBookRider}
               onViewLocation={setMapPharmacy}
               onShare={handleShare}
             />
@@ -408,6 +419,8 @@ const s = StyleSheet.create({
   buyBtn:         { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#10b981', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 12, shadowColor: '#10b981', shadowOpacity: 0.35, shadowRadius: 6, elevation: 3 },
   buyBtnIcon:     { fontSize: 13 },
   buyBtnTxt:      { color: '#fff', fontWeight: '700', fontSize: 13 },
+  riderBtn:       { backgroundColor: '#eef2ff', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: '#c7d2fe' },
+  riderBtnTxt:    { color: '#4338ca', fontWeight: '800', fontSize: 12 },
 
   // Location + share row
   locationRow:    { flexDirection: 'row', gap: 10, paddingHorizontal: 18, paddingVertical: 14 },

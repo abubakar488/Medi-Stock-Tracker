@@ -49,6 +49,11 @@ export const authAPI = {
   // Forgot password
   forgotPassword   : data => api.post('/auth/patient/forgot-password',     data),
   resetPassword    : data => api.post('/auth/patient/reset-password',      data),
+  googleLogin      : data => api.post('/auth/patient/google',             data),
+};
+
+export const patientAuthAPI = {
+  updateFcmToken: (fcmToken) => api.patch('/auth/fcm-token', { fcmToken }),
 };
 
 export const medicineAPI = {
@@ -60,11 +65,40 @@ export const orderAPI = {
   getHistory          : ()   => api.get('/order/patient'),
   getById             : id   => api.get(`/order/${id}`),
   updateStatus        : (id, data) => api.put(`/order/${id}/status`, data),
+  verifyDeliveryOtp   : (id, data) => api.post(`/order/${id}/verify-delivery-otp`, data),
   getSuggestedRiders  : pharmacyId => api.get('/order/suggested-riders', { params: { pharmacyId } }),
+  getNearbyIndependentRiders: (pharmacyId, lat, lng) => {
+    const params = {};
+    if (pharmacyId) params.pharmacyId = pharmacyId;
+    if (lat != null && lng != null) {
+      params.lat = lat;
+      params.lng = lng;
+    }
+    return api.get('/order/nearby-independent-riders', { params });
+  },
+};
+
+export const deliveryJobAPI = {
+  create: orderId => api.post('/delivery-job', { orderId }),
+  getByOrder: orderId => api.get(`/delivery-job/order/${orderId}`),
 };
 
 export const ratingAPI = {
   submit: data => api.post('/rating', data),
+};
+
+export function getApiBaseUrl() {
+  return BASE_URL;
+}
+
+export const errandAPI = {
+  quote: data => api.post('/errand/quote', data),
+  create: data => api.post('/errand', data),
+  getPatientList: () => api.get('/errand/patient'),
+  getById: id => api.get(`/errand/${id}`),
+  getMessages: (id, since) => api.get(`/errand/${id}/messages`, { params: since ? { since } : {} }),
+  sendMessage: (id, text) => api.post(`/errand/${id}/messages`, { text }),
+  cancel: (id) => api.patch(`/errand/${id}/status`, { status: 'cancelled' }),
 };
 
 export default api;
