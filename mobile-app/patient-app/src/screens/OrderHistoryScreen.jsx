@@ -11,7 +11,7 @@ const STATUS_CONFIG = {
   assigned:   { label: 'Assigned',        color: '#ede9fe', textColor: '#5b21b6', dot: '🟣' },
   on_the_way: { label: 'On The Way',      color: '#ecfdf5', textColor: '#065f46', dot: '🟢' },
   reached:    { label: '📍 At Your Door', color: '#fff7ed', textColor: '#c2410c', dot: '📍' },
-  delivered:  { label: 'Delivered',       color: '#f0fdf4', textColor: '#166534', dot: '✅' },
+  delivered:  { label: 'Delivered',       color: '#f0fdf4', textColor: '#166534', dot: '🟢' },
   cancelled:  { label: 'Cancelled',       color: '#f1f5f9', textColor: '#64748b', dot: '⛔' },
 };
 

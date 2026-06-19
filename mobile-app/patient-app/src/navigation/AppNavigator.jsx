@@ -4,16 +4,6 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
-import HomeScreen            from '../screens/HomeScreen';
-import SearchResultsScreen   from '../screens/SearchResultsScreen';
-import OrderScreen           from '../screens/OrderScreen';
-import OrderTrackingScreen   from '../screens/OrderTrackingScreen';
-import OrderHistoryScreen    from '../screens/OrderHistoryScreen';
-import ProfileScreen         from '../screens/ProfileScreen';
-import IndependentRidersScreen from '../screens/IndependentRidersScreen';
-import RequestErrandScreen from '../screens/RequestErrandScreen';
-import ErrandTrackScreen from '../screens/ErrandTrackScreen';
-
 const Tab   = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 const Root  = createNativeStackNavigator();
@@ -33,10 +23,10 @@ function TabIcon({ icon, focused }) {
 function HomeStack() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="Home"          component={HomeScreen} />
-      <Stack.Screen name="SearchResults" component={SearchResultsScreen} />
-      <Stack.Screen name="Order"         component={OrderScreen} />
-      <Stack.Screen name="NearbyRiders"  component={IndependentRidersScreen} />
+      <Stack.Screen name="Home" getComponent={() => require('../screens/HomeScreen').default} />
+      <Stack.Screen name="SearchResults" getComponent={() => require('../screens/SearchResultsScreen').default} />
+      <Stack.Screen name="Order" getComponent={() => require('../screens/OrderScreen').default} />
+      <Stack.Screen name="NearbyRiders" getComponent={() => require('../screens/IndependentRidersScreen').default} />
     </Stack.Navigator>
   );
 }
@@ -44,8 +34,11 @@ function HomeStack() {
 function RidersStack() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="RiderList" component={IndependentRidersScreen} />
-      <Stack.Screen name="RequestErrand" component={RequestErrandScreen} />
+      <Stack.Screen name="RiderList" getComponent={() => require('../screens/IndependentRidersScreen').default} />
+      <Stack.Screen
+        name="RequestErrand"
+        getComponent={() => require('../screens/RequestErrandScreen').default}
+      />
     </Stack.Navigator>
   );
 }
@@ -93,7 +86,7 @@ function MainTabs() {
       />
       <Tab.Screen
         name="OrdersTab"
-        component={OrderHistoryScreen}
+        getComponent={() => require('../screens/OrderHistoryScreen').default}
         options={{
           title: 'My Orders',
           tabBarIcon: ({ focused }) => <TabIcon icon="📦" focused={focused} />,
@@ -101,7 +94,7 @@ function MainTabs() {
       />
       <Tab.Screen
         name="ProfileTab"
-        component={ProfileScreen}
+        getComponent={() => require('../screens/ProfileScreen').default}
         options={{
           title: 'Profile',
           tabBarIcon: ({ focused }) => <TabIcon icon="👤" focused={focused} />,
@@ -116,8 +109,8 @@ export default function AppNavigator() {
     <NavigationContainer>
       <Root.Navigator screenOptions={{ headerShown: false }}>
         <Root.Screen name="Main" component={MainTabs} />
-        <Root.Screen name="OrderTracking" component={OrderTrackingScreen} />
-        <Root.Screen name="ErrandTrack" component={ErrandTrackScreen} />
+        <Root.Screen name="OrderTracking" getComponent={() => require('../screens/OrderTrackingScreen').default} />
+        <Root.Screen name="ErrandTrack" getComponent={() => require('../screens/ErrandTrackScreen').default} />
       </Root.Navigator>
     </NavigationContainer>
   );

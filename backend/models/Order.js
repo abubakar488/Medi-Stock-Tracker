@@ -21,6 +21,7 @@ const OrderSchema = new mongoose.Schema(
     riderId:    { type: mongoose.Schema.Types.ObjectId, ref: 'Rider',    default: null },
     /** Patient’s preferred rider (must belong to this pharmacy); pharmacy may honor when assigning. */
     preferredRiderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Rider', default: null },
+    riderType: { type: String, enum: ['pharmacy', 'independent'], default: 'pharmacy' },
     medicines:  { type: [MedicineItemSchema], required: true, validate: v => v.length > 0 },
     deliveryLocation: {
       type:        { type: String, enum: ['Point'], default: 'Point' },
@@ -28,6 +29,10 @@ const OrderSchema = new mongoose.Schema(
       address:     { type: String, default: '' },
     },
     totalAmount:   { type: Number, required: true, min: 0 },
+    deliveryFee: { type: Number, default: 0 },
+    paymentMethod: { type: String, enum: ['cod'], default: 'cod' },
+    paymentStatus: { type: String, enum: ['pending', 'collected'], default: 'pending' },
+    cashCollectedAmount: { type: Number, default: 0 },
     status: {
       type:    String,
       enum:    ['placed', 'accepted', 'assigned', 'on_the_way', 'reached', 'delivered', 'cancelled'],

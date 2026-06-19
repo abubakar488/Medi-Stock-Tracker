@@ -417,7 +417,7 @@ exports.getOrderById = async (req, res, next) => {
     const order = await Order.findById(req.params.id)
       .populate('patientId',  'name phone')
       .populate('pharmacyId', 'pharmacyName address contactNumber location')
-      .populate('riderId',    'name phone')
+      .populate('riderId',    'name phone averageRiderRating')
       .populate('preferredRiderId', 'name phone averageRiderRating riderRatingCount');
 
     if (!order)

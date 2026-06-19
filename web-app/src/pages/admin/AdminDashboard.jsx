@@ -150,11 +150,25 @@ function PharmacyRow({ p, onApprove, onReject }) {
 }
 
 // ── Independent rider row ───────────────────────────────────────────────────
+const DOC_LABELS = {
+  license:     'Driving License',
+  cnic:        'CNIC Document',
+  vehicle:     'Vehicle / Bike Photo',
+  securityFee: 'Security Fee Screenshot',
+};
+
 function RiderRow({ r, onApprove, onReject }) {
   const [docOpen, setDocOpen] = useState(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [reason, setReason] = useState('');
   const pending = r.employmentType === 'independent' && r.isApproved !== true;
+
+  const docUrl = {
+    license:     r.licenseCertificate,
+    cnic:        r.cnicDocument,
+    vehicle:     r.bikeImage,
+    securityFee: r.securityFeeScreenshot,
+  };
 
   return (
     <>
@@ -169,8 +183,11 @@ function RiderRow({ r, onApprove, onReject }) {
         <td className="px-5 py-3.5 text-xs text-gray-500 max-w-[120px] truncate" title={r.drivingLicenseNumber}>
           {r.drivingLicenseNumber}
         </td>
+        <td className="px-5 py-3.5 text-xs text-gray-500 max-w-[110px] truncate" title={r.vehicleRegistrationNumber || '—'}>
+          {r.vehicleRegistrationNumber || '—'}
+        </td>
         <td className="px-5 py-3.5">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {r.licenseCertificate ? (
               <button type="button" onClick={() => setDocOpen('license')}
                 className="text-xs text-blue-600 hover:underline font-medium">License</button>
@@ -178,6 +195,14 @@ function RiderRow({ r, onApprove, onReject }) {
             {r.cnicDocument ? (
               <button type="button" onClick={() => setDocOpen('cnic')}
                 className="text-xs text-blue-600 hover:underline font-medium">CNIC</button>
+            ) : null}
+            {r.bikeImage ? (
+              <button type="button" onClick={() => setDocOpen('vehicle')}
+                className="text-xs text-purple-600 hover:underline font-medium">Vehicle</button>
+            ) : null}
+            {r.securityFeeScreenshot ? (
+              <button type="button" onClick={() => setDocOpen('securityFee')}
+                className="text-xs text-orange-600 hover:underline font-medium">Security Fee</button>
             ) : null}
           </div>
         </td>
@@ -205,10 +230,10 @@ function RiderRow({ r, onApprove, onReject }) {
       </tr>
 
       {docOpen && (
-        <Modal isOpen onClose={() => setDocOpen(null)} title={docOpen === 'license' ? 'Driving license' : 'CNIC document'} maxWidth="max-w-lg">
+        <Modal isOpen onClose={() => setDocOpen(null)} title={DOC_LABELS[docOpen] || docOpen} maxWidth="max-w-lg">
           {(() => {
-            const url = docOpen === 'license' ? r.licenseCertificate : r.cnicDocument;
-            if (!url) return <p className="text-sm text-gray-400 py-6 text-center">No file.</p>;
+            const url = docUrl[docOpen];
+            if (!url) return <p className="text-sm text-gray-400 py-6 text-center">No file uploaded.</p>;
             const lower = url.toLowerCase();
             if (lower.endsWith('.pdf')) {
               return (
@@ -221,8 +246,11 @@ function RiderRow({ r, onApprove, onReject }) {
               );
             }
             return (
-              <div className="flex justify-center py-2">
-                <img src={url} alt="" className="max-h-[70vh] rounded-lg border border-gray-100" />
+              <div className="flex flex-col items-center gap-3 py-2">
+                <img src={url} alt={DOC_LABELS[docOpen]} className="max-h-[65vh] rounded-lg border border-gray-100 object-contain" />
+                <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs text-emerald-600 hover:underline">
+                  Open full size ↗
+                </a>
               </div>
             );
           })()}
@@ -370,7 +398,7 @@ export default function AdminDashboard() {
               <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
                 <StatCard label="Total Pharmacies"  value={stats?.totalPharmacies}  icon="🏥" bg="bg-blue-50"    text="text-blue-600" />
                 <StatCard label="Pending Review"    value={stats?.pendingPharmacies} icon="⏳" bg="bg-amber-50"  text="text-amber-600" />
-                <StatCard label="Approved"          value={stats?.approvedPharmacies}icon="✅" bg="bg-emerald-50" text="text-emerald-600" />
+                <StatCard label="Approved"          value={stats?.approvedPharmacies}icon="✓" bg="bg-emerald-50" text="text-emerald-600" />
                 <StatCard label="Total Orders"      value={stats?.totalOrders}       icon="📦" bg="bg-purple-50" text="text-purple-600" />
               </div>
               <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
@@ -465,7 +493,7 @@ export default function AdminDashboard() {
                   <table className="w-full">
                     <thead className="bg-gray-50">
                       <tr>
-                        {['Rider', 'Phone', 'Email', 'CNIC', 'License #', 'Documents', 'Status', 'Actions'].map(h => (
+                        {['Rider', 'Phone', 'Email', 'CNIC', 'License #', 'Vehicle Reg', 'Documents', 'Status', 'Actions'].map(h => (
                           <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
                             {h}
                           </th>

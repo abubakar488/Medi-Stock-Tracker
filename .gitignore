@@ -1,5 +1,17 @@
 node_modules/
 .env
+.env.local
+.env.production
+.env.development
+backend/.env
+mobile-app/patient-app/.env
+mobile-app/rider-app/.env
+web-app/.env
+
+# Android keystore
+*.jks
+*.keystore
+
 dist/
 build/
 *.log

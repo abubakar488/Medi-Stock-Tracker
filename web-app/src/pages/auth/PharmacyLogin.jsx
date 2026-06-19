@@ -19,7 +19,9 @@ function fmt(s) { return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s
 // ── Forgot Password Modal ─────────────────────────────────────────────────────
 function ForgotModal({ onClose }) {
   const [step,    setStep]    = useState('email'); // 'email' | 'otp' | 'reset' | 'done'
+  const [otpMethod, setOtpMethod] = useState('email');
   const [email,   setEmail]   = useState('');
+  const [phone,   setPhone]   = useState('');
   const [otp,     setOtp]     = useState('');
   const [pw,      setPw]      = useState('');
   const [cpw,     setCpw]     = useState('');
@@ -29,10 +31,11 @@ function ForgotModal({ onClose }) {
   const timerSecs = useOtpTimer(step === 'otp');
 
   const sendOtp = async () => {
-    if (!email) return setError('Please enter your registered email.');
+    if (otpMethod === 'email' && !email) return setError('Please enter your registered email.');
+    if (otpMethod === 'sms' && !phone) return setError('Please enter your registered phone number.');
     setLoading(true); setError('');
     try {
-      await authAPI.pharmacyForgotPassword({ email });
+      await authAPI.pharmacyForgotPassword({ email, phone, otpMethod });
       setStep('otp'); setMsg('OTP sent! Check your email.');
     } catch (err) { setError(err.response?.data?.message || 'Failed to send OTP.'); }
     finally { setLoading(false); }
@@ -41,7 +44,7 @@ function ForgotModal({ onClose }) {
   const resendOtp = async () => {
     setLoading(true); setError('');
     try {
-      await authAPI.pharmacyForgotPassword({ email });
+      await authAPI.pharmacyForgotPassword({ email, phone, otpMethod });
       setMsg('OTP resent!');
     } catch (err) { setError(err.response?.data?.message || 'Failed to resend OTP.'); }
     finally { setLoading(false); }
@@ -59,7 +62,7 @@ function ForgotModal({ onClose }) {
     if (pw.length < 6) return setError('Password must be at least 6 characters.');
     setLoading(true); setError('');
     try {
-      await authAPI.pharmacyResetPassword({ email, otp, newPassword: pw });
+      await authAPI.pharmacyResetPassword({ email, phone, otp, newPassword: pw, otpMethod });
       setStep('done');
     } catch (err) { setError(err.response?.data?.message || 'Reset failed.'); }
     finally { setLoading(false); }
@@ -70,15 +73,15 @@ function ForgotModal({ onClose }) {
       <div style={{ background:'#1e293b', borderRadius:20, border:'1px solid #334155', width:'100%', maxWidth:420, padding:32, position:'relative' }}>
         <button onClick={onClose} style={{ position:'absolute', top:16, right:16, background:'#334155', border:'none', color:'#94a3b8', borderRadius:8, width:32, height:32, cursor:'pointer', fontSize:18 }}>×</button>
         <div style={{ textAlign:'center', marginBottom:24 }}>
-          <div style={{ fontSize:36, marginBottom:8 }}>{step==='done'?'✅':'🔐'}</div>
+          <div style={{ fontSize:36, marginBottom:8 }}>{step==='done'?'🔓':'🔐'}</div>
           <h2 style={{ color:'#fff', margin:0, fontSize:20, fontWeight:700 }}>
             {step==='email'&&'Forgot Password'}
             {step==='otp'&&'Enter OTP'}
             {step==='reset'&&'New Password'}
             {step==='done'&&'Password Reset!'}
           </h2>
-          {step==='email'&&<p style={{ color:'#94a3b8', fontSize:13, marginTop:6 }}>Enter your registered pharmacy email</p>}
-          {step==='otp'&&<p style={{ color:'#94a3b8', fontSize:13, marginTop:6 }}>OTP sent to <strong style={{ color:'#10b981' }}>{email}</strong></p>}
+          {step==='email'&&<p style={{ color:'#94a3b8', fontSize:13, marginTop:6 }}>Choose method and enter your registered contact</p>}
+          {step==='otp'&&<p style={{ color:'#94a3b8', fontSize:13, marginTop:6 }}>OTP sent to <strong style={{ color:'#10b981' }}>{otpMethod === 'sms' ? phone : email}</strong></p>}
         </div>
 
         {error && <div style={{ background:'#450a0a', border:'1px solid #7f1d1d', borderRadius:10, padding:'12px 14px', color:'#fca5a5', fontSize:13, marginBottom:16 }}>{error}</div>}
@@ -86,8 +89,29 @@ function ForgotModal({ onClose }) {
 
         {step === 'email' && (
           <>
-            <input value={email} onChange={e=>setEmail(e.target.value)} type="email" placeholder="pharmacy@example.com"
-              style={{ width:'100%', boxSizing:'border-box', padding:'12px 14px', borderRadius:12, border:'1px solid #334155', background:'#0f172a', color:'#fff', fontSize:14, marginBottom:16, outline:'none' }} />
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+              <button
+                type="button"
+                onClick={() => setOtpMethod('email')}
+                style={{ flex: 1, padding: '10px 12px', borderRadius: 10, border: otpMethod === 'email' ? '1px solid #10b981' : '1px solid #334155', background: otpMethod === 'email' ? '#10b981' : '#0f172a', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+              >
+                Email OTP
+              </button>
+              <button
+                type="button"
+                onClick={() => setOtpMethod('sms')}
+                style={{ flex: 1, padding: '10px 12px', borderRadius: 10, border: otpMethod === 'sms' ? '1px solid #6366f1' : '1px solid #334155', background: otpMethod === 'sms' ? '#6366f1' : '#0f172a', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+              >
+                SMS OTP
+              </button>
+            </div>
+            {otpMethod === 'email' ? (
+              <input value={email} onChange={e=>setEmail(e.target.value)} type="email" placeholder="pharmacy@example.com"
+                style={{ width:'100%', boxSizing:'border-box', padding:'12px 14px', borderRadius:12, border:'1px solid #334155', background:'#0f172a', color:'#fff', fontSize:14, marginBottom:16, outline:'none' }} />
+            ) : (
+              <input value={phone} onChange={e=>setPhone(e.target.value)} type="text" placeholder="03XXXXXXXXX"
+                style={{ width:'100%', boxSizing:'border-box', padding:'12px 14px', borderRadius:12, border:'1px solid #334155', background:'#0f172a', color:'#fff', fontSize:14, marginBottom:16, outline:'none' }} />
+            )}
             <button onClick={sendOtp} disabled={loading}
               style={{ width:'100%', padding:'13px', borderRadius:12, background:'linear-gradient(135deg,#10b981,#059669)', color:'#fff', border:'none', fontWeight:700, fontSize:15, cursor:'pointer', opacity: loading?0.6:1 }}>
               {loading ? 'Sending…' : 'Send OTP →'}
@@ -122,7 +146,7 @@ function ForgotModal({ onClose }) {
               style={{ width:'100%', boxSizing:'border-box', padding:'12px 14px', borderRadius:12, border:'1px solid #334155', background:'#0f172a', color:'#fff', fontSize:14, marginBottom:16, outline:'none' }} />
             <button onClick={resetPassword} disabled={loading}
               style={{ width:'100%', padding:'13px', borderRadius:12, background:'linear-gradient(135deg,#10b981,#059669)', color:'#fff', border:'none', fontWeight:700, fontSize:15, cursor:'pointer', opacity: loading?0.6:1 }}>
-              {loading ? 'Resetting…' : '✅ Reset Password'}
+              {loading ? 'Resetting…' : 'Reset Password'}
             </button>
           </>
         )}

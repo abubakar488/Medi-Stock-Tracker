@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { orderAPI, riderAPI, pharmacyAPI, medicinesMasterAPI } from '../../services/api';
+import { orderAPI, riderAPI, pharmacyAPI, medicinesMasterAPI, cashAPI } from '../../services/api';
 import { EmptyState, Spinner, Modal, Alert } from '../../components/shared/UI';
 
 const INVENTORY_IMPORT_TEMPLATE_CSV = `name,generic_name,manufacturer,category,price,quantity,unit,expiry_date,batch_number,description
@@ -833,6 +833,233 @@ function InventoryManagement() {
   );
 }
 
+// ─── Cash Monitoring ─────────────────────────────────────────────────────────
+function CashMonitoring() {
+  const [riders,        setRiders]        = useState([]);
+  const [logs,          setLogs]          = useState([]);
+  const [loading,       setLoading]       = useState(true);
+  const [selectedRider, setSelectedRider] = useState(null);
+  const [settling,      setSettling]      = useState(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const res = await cashAPI.getRiderSummary();
+      setRiders(res.data.riders       || []);
+      setLogs  (res.data.unsettledLogs || []);
+    } catch { setRiders([]); setLogs([]); }
+    finally  { setLoading(false); }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const handleSettle = async (logId, amount) => {
+    if (!window.confirm(`Confirm: You received Rs.${amount} from this rider?`)) return;
+    setSettling(logId);
+    try {
+      await cashAPI.settle(logId, amount);
+      await load();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed. Try again.');
+    } finally { setSettling(null); }
+  };
+
+  const selected   = riders.find(r => String(r.riderId) === String(selectedRider));
+  const riderLogs  = logs.filter(l => String(l.riderId) === String(selectedRider));
+
+  if (loading) return <div className="flex justify-center py-24"><Spinner /></div>;
+
+  /* ── Rider list ── */
+  if (!selectedRider) {
+    const totCollected = riders.reduce((s, r) => s + (r.totalCollected || 0), 0);
+    const totSettled   = riders.reduce((s, r) => s + (r.totalSettled   || 0), 0);
+    const totPending   = riders.reduce((s, r) => s + (r.pendingAmount  || 0), 0);
+
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-xl font-bold text-gray-800">💰 Cash Monitoring</h2>
+          </div>
+          <button onClick={load}
+            className="text-sm bg-white border border-gray-200 hover:border-emerald-400 text-gray-600 font-semibold px-4 py-2 rounded-xl transition">
+            🔄 Refresh
+          </button>
+        </div>
+
+        {riders.length > 0 && (
+          <div className="grid grid-cols-3 gap-4">
+            <div className="card p-5 text-center">
+              <p className="text-xs text-gray-400 font-semibold uppercase mb-1">Total Collected</p>
+              <p className="text-2xl font-black text-blue-600">Rs.{totCollected}</p>
+            </div>
+            <div className="card p-5 text-center">
+              <p className="text-xs text-gray-400 font-semibold uppercase mb-1">Total Settled</p>
+              <p className="text-2xl font-black text-emerald-600">Rs.{totSettled}</p>
+            </div>
+            <div className="card p-5 text-center">
+              <p className="text-xs text-gray-400 font-semibold uppercase mb-1">Total Pending</p>
+              <p className="text-2xl font-black text-amber-500">Rs.{totPending}</p>
+            </div>
+          </div>
+        )}
+
+        {riders.length === 0 ? (
+          <EmptyState icon="💸" title="No cash records found" />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {riders.map(r => (
+              <button key={r.riderId} onClick={() => setSelectedRider(r.riderId)}
+                className="card p-5 text-left hover:shadow-md hover:border-emerald-200 border border-transparent transition group">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600 font-black text-lg">
+                    {(r.riderName || '?')[0].toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-gray-800 truncate">{r.riderName}</p>
+                    <p className="text-xs text-gray-400">{r.riderPhone || '—'}</p>
+                    <p className="text-xs text-amber-500 font-semibold mt-0.5">
+                      {r.averageRiderRating > 0
+                        ? `⭐ ${Number(r.averageRiderRating).toFixed(1)} (${r.riderRatingCount} reviews)`
+                        : '🆕 New rider'}
+                    </p>
+                  </div>
+                  {r.pendingCount > 0 && (
+                    <span className="shrink-0 bg-amber-100 text-amber-600 text-xs font-bold px-2 py-1 rounded-full">
+                      {r.pendingCount} pending
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="bg-blue-50 rounded-xl py-3">
+                    <p className="text-xs text-blue-400 font-semibold">Collected</p>
+                    <p className="text-sm font-black text-blue-600">Rs.{r.totalCollected}</p>
+                  </div>
+                  <div className="bg-emerald-50 rounded-xl py-3">
+                    <p className="text-xs text-emerald-400 font-semibold">Settled</p>
+                    <p className="text-sm font-black text-emerald-600">Rs.{r.totalSettled}</p>
+                  </div>
+                  <div className={`rounded-xl py-3 ${r.pendingAmount > 0 ? 'bg-amber-50' : 'bg-gray-50'}`}>
+                    <p className={`text-xs font-semibold ${r.pendingAmount > 0 ? 'text-amber-400' : 'text-gray-400'}`}>Remaining</p>
+                    <p className={`text-sm font-black ${r.pendingAmount > 0 ? 'text-amber-500' : 'text-gray-400'}`}>
+                      Rs.{r.pendingAmount}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-xs text-gray-400 mt-3 text-right">
+                  {r.totalOrders} orders · tap to view account →
+                </p>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* ── Single rider khata ── */
+  return (
+    <div className="space-y-6 animate-fade-in">
+      <div className="flex items-center gap-3">
+        <button onClick={() => setSelectedRider(null)}
+          className="w-9 h-9 flex items-center justify-center bg-white border border-gray-200 rounded-xl hover:border-emerald-400 transition text-gray-500 text-lg">
+          ←
+        </button>
+        <div>
+          <h2 className="text-xl font-bold text-gray-800">{selected?.riderName || 'Rider'} — Rider Account</h2>
+          <p className="text-xs text-gray-400">{selected?.riderPhone}</p>
+        </div>
+        <button onClick={load}
+          className="ml-auto text-sm bg-white border border-gray-200 hover:border-emerald-400 text-gray-600 font-semibold px-4 py-2 rounded-xl transition">
+          🔄 Refresh
+        </button>
+      </div>
+
+      {selected && (
+        <div className="grid grid-cols-3 gap-4">
+          <div className="card p-5 text-center">
+            <p className="text-xs text-gray-400 font-semibold uppercase mb-1">Total Collected</p>
+            <p className="text-2xl font-black text-blue-600">Rs.{selected.totalCollected}</p>
+            <p className="text-xs text-gray-400 mt-1">{selected.totalOrders} orders</p>
+          </div>
+          <div className="card p-5 text-center">
+            <p className="text-xs text-gray-400 font-semibold uppercase mb-1">Total Settled</p>
+            <p className="text-2xl font-black text-emerald-600">Rs.{selected.totalSettled}</p>
+          </div>
+          <div className="card p-5 text-center">
+            <p className="text-xs text-gray-400 font-semibold uppercase mb-1">Remaining</p>
+            <p className={`text-2xl font-black ${selected.pendingAmount > 0 ? 'text-amber-500' : 'text-gray-400'}`}>
+              Rs.{selected.pendingAmount}
+            </p>
+            {selected.pendingCount > 0 && (
+              <p className="text-xs text-amber-400 mt-1">{selected.pendingCount} unsettled</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="card overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+          <h3 className="font-bold text-gray-800">📋 Settlement Requests</h3>
+          <span className="text-sm text-gray-400">{riderLogs.length} pending</span>
+        </div>
+
+        {riderLogs.length === 0 ? (
+          <div className="py-12 text-center">
+            <div className="w-14 h-14 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-3">
+              <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none"
+                stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+            </div>
+            <p className="text-gray-400 text-sm font-medium">All settled — no pending requests</p>
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs text-gray-400 uppercase bg-gray-50">
+                <th className="px-6 py-3 font-semibold">Order ID</th>
+                <th className="px-6 py-3 font-semibold">Amount Collected</th>
+                <th className="px-6 py-3 font-semibold">Status</th>
+                <th className="px-6 py-3 font-semibold">Date & Time</th>
+                <th className="px-6 py-3 font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {riderLogs.map(log => (
+                <tr key={log._id} className="border-t border-gray-50 hover:bg-gray-50 transition">
+                  <td className="px-6 py-4 font-mono text-xs text-gray-500">
+                    #{String(log.orderId).slice(-6).toUpperCase()}
+                  </td>
+                  <td className="px-6 py-4 font-bold text-gray-800">Rs.{log.amountCollected}</td>
+                  <td className="px-6 py-4">
+                    {log.riderSubmitted
+                      ? <span className="bg-blue-100 text-blue-600 text-xs font-bold px-2 py-1 rounded-full">📤 Rider Submitted</span>
+                      : <span className="bg-amber-100 text-amber-600 text-xs font-bold px-2 py-1 rounded-full">⏳ Pending</span>
+                    }
+                  </td>
+                  <td className="px-6 py-4 text-gray-400 text-xs">
+                    {new Date(log.collectedAt).toLocaleDateString('en-PK')}{' '}
+                    {new Date(log.collectedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </td>
+                  <td className="px-6 py-4">
+                    <button
+                      onClick={() => handleSettle(log._id, log.amountCollected)}
+                      disabled={settling === log._id}
+                      className="bg-emerald-500 hover:bg-emerald-600 disabled:bg-gray-300 text-white text-xs font-bold px-4 py-2 rounded-xl transition whitespace-nowrap">
+                      {settling === log._id ? 'Verifying...' : 'Verify & Settle'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 export default function PharmacyDashboard() {
   const [section,  setSection]  = useState('orders');
@@ -841,6 +1068,7 @@ export default function PharmacyDashboard() {
   const [riders,   setRiders]   = useState([]);
   const [loading,  setLoading]  = useState(false);
   const [profile,  setProfile]  = useState(null);
+  const [lastRefreshed, setLastRefreshed] = useState(null);
 
   const pharmacy = JSON.parse(localStorage.getItem('pharmacy') || '{}');
   const logout = () => { localStorage.clear(); window.location.href = '/pharmacy/login'; };
@@ -861,11 +1089,17 @@ export default function PharmacyDashboard() {
       ]);
       setOrders(oRes.data.orders);
       setRiders(rRes.data.riders);
+      setLastRefreshed(new Date());
     } finally { setLoading(false); }
   };
 
   useEffect(() => {
-    if (section === 'orders') loadOrders();
+    if (section !== 'orders') return;
+    loadOrders();
+    const interval = setInterval(() => {
+      loadOrders();
+    }, 15000);
+    return () => clearInterval(interval);
   }, [section, orderTab]);
 
   const handleUpdate = async (id, status, riderId) => {
@@ -879,6 +1113,7 @@ export default function PharmacyDashboard() {
     { key: 'orders',    icon: '📦', label: 'Orders'    },
     ...(isHosted ? [{ key: 'inventory', icon: '💊', label: 'Inventory' }] : []),
     { key: 'riders',    icon: '🛵', label: 'Riders'    },
+    { key: 'cash',      icon: '💰', label: 'Cash Monitoring' },
   ];
 
   return (
@@ -911,16 +1146,28 @@ export default function PharmacyDashboard() {
         </nav>
         <div className="p-3 border-t border-gray-100">
           <button onClick={logout}
-            className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-gray-500 hover:bg-gray-100 transition">
-            <span>🚪</span> Logout
+            className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-500 hover:bg-red-50 hover:text-red-600 transition group">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+              className="shrink-0">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+              <polyline points="16 17 21 12 16 7"/>
+              <line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+            Sign Out
           </button>
         </div>
       </aside>
 
       {/* Main */}
       <main className="flex-1 overflow-auto">
-        <header className="bg-white border-b border-gray-100 px-8 py-4 sticky top-0 z-10">
+        <header className="bg-white border-b border-gray-100 px-8 py-4 sticky top-0 z-10 flex items-center">
           <h1 className="text-xl font-bold text-gray-800 capitalize">{section}</h1>
+          {section === 'orders' && lastRefreshed && (
+            <span style={{ fontSize: 11, color: '#64748b', marginLeft: 8 }}>
+              Last refreshed: {lastRefreshed.toLocaleTimeString()}
+            </span>
+          )}
         </header>
 
         <div className="p-8">
@@ -950,6 +1197,7 @@ export default function PharmacyDashboard() {
                   ))}
                 </div>
               )}
+
             </div>
           )}
 
@@ -969,6 +1217,9 @@ export default function PharmacyDashboard() {
 
           {/* ── Riders ── */}
           {section === 'riders' && <RiderManagement />}
+
+          {/* ── Cash Monitoring ── */}
+          {section === 'cash' && <CashMonitoring />}
         </div>
       </main>
     </div>

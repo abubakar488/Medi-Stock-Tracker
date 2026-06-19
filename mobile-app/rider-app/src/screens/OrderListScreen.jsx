@@ -72,7 +72,7 @@ function HistoryCard({ order, onPress }) {
           </Text>
         </View>
         <Text style={{ fontSize: 12, fontWeight: '700', color: isDelivered ? '#10b981' : '#f87171' }}>
-          {isDelivered ? '✅ Delivered' : '⛔ Cancelled'}
+          {isDelivered ? 'Delivered' : '⛔ Cancelled'}
         </Text>
       </View>
       <Text style={s.patientName}>{order.patientId?.name}</Text>
@@ -118,8 +118,12 @@ export default function OrderListScreen({ riderInfo, onSelect, onSelectErrand, o
     try {
       const res = await riderErrandAPI.getList();
       setErrands(res.data.errands || []);
-    } catch {}
-    finally { setLoading(false); }
+    } catch (e) {
+      console.error('loadErrands error:', e.response?.status, e.response?.data?.message);
+      setErrands([]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const loadHistory = async () => {
@@ -130,6 +134,13 @@ export default function OrderListScreen({ riderInfo, onSelect, onSelectErrand, o
     } catch {}
     finally { setHistoryLoading(false); }
   };
+
+  // Load errands immediately on mount for independent riders
+  useEffect(() => {
+    if (isIndependent) {
+      loadErrands();
+    }
+  }, []);
 
   useEffect(() => {
     if (tab === 'active') {
@@ -149,9 +160,23 @@ export default function OrderListScreen({ riderInfo, onSelect, onSelectErrand, o
     <View style={s.screen}>
       {/* Header */}
       <View style={s.header}>
-        <View>
+        <View style={{ flex: 1 }}>
           <Text style={s.headerTitle}>My Deliveries</Text>
-          <Text style={s.headerSub}>Hello, {riderInfo?.name} 👋</Text>
+          <Text style={s.headerSub}>Hello, {riderInfo?.name}</Text>
+          {/* Rider Rating */}
+          {(riderInfo?.riderRatingCount > 0) ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+              <Text style={{ color: '#f59e0b', fontSize: 13 }}>★</Text>
+              <Text style={{ color: '#f59e0b', fontWeight: '700', fontSize: 13 }}>
+                {Number(riderInfo.averageRiderRating).toFixed(1)}
+              </Text>
+              <Text style={{ color: '#475569', fontSize: 11 }}>
+                ({riderInfo.riderRatingCount} {riderInfo.riderRatingCount === 1 ? 'review' : 'reviews'})
+              </Text>
+            </View>
+          ) : (
+            <Text style={{ color: '#475569', fontSize: 11, marginTop: 4 }}>No ratings yet</Text>
+          )}
         </View>
         <View style={s.headerRight}>
           {onWallet && (
@@ -162,8 +187,11 @@ export default function OrderListScreen({ riderInfo, onSelect, onSelectErrand, o
           <TouchableOpacity onPress={load} style={s.iconBtn}>
             <Text style={{ fontSize: 20, color: '#94a3b8' }}>↻</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={onLogout} style={s.iconBtn}>
-            <Text style={{ fontSize: 18, color: '#f87171' }}>⏻</Text>
+          {/* Professional logout button */}
+          <TouchableOpacity onPress={onLogout} style={[s.iconBtn, { backgroundColor: '#1e1a2a' }]}>
+            <Text style={{ fontSize: 16, color: '#f87171', fontWeight: '700', lineHeight: 20 }}>
+              {'→|'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -226,7 +254,7 @@ export default function OrderListScreen({ riderInfo, onSelect, onSelectErrand, o
             data={errands}
             keyExtractor={i => i._id}
             renderItem={({ item }) => (
-              <ErrandCard errand={item} onPress={() => onSelectErrand?.(item._id)} />
+              <ErrandCard errand={item} onPress={() => onSelectErrand?.(String(item._id))} />
             )}
             contentContainerStyle={s.list}
             ListEmptyComponent={

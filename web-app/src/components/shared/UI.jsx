@@ -24,7 +24,7 @@ export function Alert({ type = 'error', message, onClose }) {
     warning: 'bg-amber-50 border-amber-200 text-amber-700',
     info:    'bg-blue-50  border-blue-200  text-blue-700',
   }[type];
-  const icons = { error: '⚠️', success: '✅', warning: '⚠️', info: 'ℹ️' };
+  const icons = { error: '⚠️', success: '✓', warning: '⚠️', info: 'ℹ️' };
 
   return (
     <div className={`flex items-start gap-2 px-4 py-3 border rounded-xl text-sm ${styles} animate-slide-up`}>

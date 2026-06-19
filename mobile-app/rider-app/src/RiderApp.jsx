@@ -86,7 +86,14 @@ export default function RiderApp() {
     );
   }
   if (orderId) return <OrderDetailScreen orderId={orderId} onBack={() => setOrderId(null)} />;
-  if (errandId) return <RiderErrandDetailScreen errandId={errandId} onBack={() => setErrandId(null)} />;
+  if (errandId) {
+    return (
+      <RiderErrandDetailScreen
+        errandId={String(errandId)}
+        onBack={() => setErrandId(null)}
+      />
+    );
+  }
   return (
     <OrderListScreen
       riderInfo={rider}

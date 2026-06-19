@@ -7,7 +7,9 @@ const UserSchema = new mongoose.Schema(
     phone:    { type: String, required: [true, 'Phone is required'], unique: true, trim: true },
     email:    { type: String, unique: true, sparse: true, lowercase: true, trim: true },
     password: { type: String, required: [true, 'Password is required'], select: false, minlength: 6 },
-    role:     { type: String, enum: ['patient', 'admin'], default: 'patient' },
+    role:      { type: String, enum: ['patient', 'admin'], default: 'patient' },
+    fcmToken:  { type: String, default: '', trim: true },
+    googleUid: { type: String, trim: true, default: '', sparse: true, index: true },
   },
   { timestamps: true }
 );

@@ -94,13 +94,14 @@ exports.submitRating = async (req, res, next) => {
     if (riderStars != null) {
       const rider = await Rider.findById(order.riderId).select('averageRiderRating riderRatingCount');
       if (rider) {
-        const oldC = rider.riderRatingCount || 0;
+        const oldC   = rider.riderRatingCount   || 0;
         const oldAvg = rider.averageRiderRating || 0;
-        const newC = oldC + 1;
+        const newC   = oldC + 1;
         const newAvg = oldC === 0 ? riderStars : (oldAvg * oldC + riderStars) / newC;
-        rider.averageRiderRating = Math.round(newAvg * 10) / 10;
-        rider.riderRatingCount = newC;
-        await rider.save();
+        await Rider.findByIdAndUpdate(order.riderId, {
+          averageRiderRating: Math.round(newAvg * 10) / 10,
+          riderRatingCount:   newC,
+        });
       }
     }
 

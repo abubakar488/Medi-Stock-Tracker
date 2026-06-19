@@ -126,8 +126,16 @@ exports.getRiders = async (req, res, next) => {
       filter.isApproved = req.query.isApproved === 'true';
     }
 
+    // password has select:false in the Rider model so it is already excluded by default.
+    // Using a mixed exclusion+inclusion projection ("-password +field") causes a MongoDB error.
+    // Use a pure inclusion projection — list every field the admin panel needs.
     const riders = await Rider.find(filter)
-      .select('-password')
+      .select(
+        'name email phone cnic address city employmentType isApproved isActive ' +
+        'depositPaid depositReceiptImage securityDeposit securityFeeScreenshot ' +
+        'drivingLicenseNumber vehicleRegistrationNumber licenseCertificate cnicDocument ' +
+        'bikeImage pharmacyId phoneVerified rejectionReason createdAt updatedAt'
+      )
       .populate('pharmacyId', 'pharmacyName')
       .sort({ createdAt: -1 });
 
@@ -138,16 +146,19 @@ exports.getRiders = async (req, res, next) => {
 // ─── PUT /api/admin/rider/:id/approve ─────────────────────────────────────────
 exports.approveRider = async (req, res, next) => {
   try {
-    const rider = await Rider.findOneAndUpdate(
-      { _id: req.params.id, employmentType: 'independent' },
-      { isApproved: true, rejectionReason: '' },
-      { new: true }
-    ).select('-password');
+    const rider = await Rider.findOne({ _id: req.params.id, employmentType: 'independent' });
 
     if (!rider)
       return res.status(404).json({ success: false, message: 'Independent rider not found.' });
 
-    res.json({ success: true, message: 'Rider approved.', rider });
+    // Approve: set isApproved=true, isActive=true (in case rider was previously rejected/deactivated)
+    rider.isApproved = true;
+    rider.isActive = true;
+    rider.rejectionReason = '';
+    await rider.save();
+
+    const updated = await Rider.findById(rider._id).select('-password');
+    res.json({ success: true, message: 'Rider approved.', rider: updated });
   } catch (err) { next(err); }
 };
 
@@ -169,5 +180,63 @@ exports.rejectRider = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Independent rider not found.' });
 
     res.json({ success: true, message: 'Rider registration rejected.', rider });
+  } catch (err) { next(err); }
+};
+
+// ─── PATCH /api/admin/rider/:id/confirm-deposit ───────────────────────────────
+exports.confirmRiderDeposit = async (req, res, next) => {
+  try {
+    const rider = await Rider.findOne({ _id: req.params.id, employmentType: 'independent' });
+
+    if (!rider)
+      return res.status(404).json({ success: false, message: 'Independent rider not found.' });
+
+    if (!rider.depositReceiptImage || !String(rider.depositReceiptImage).trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Rider has not uploaded deposit receipt yet.',
+      });
+    }
+
+    rider.depositPaid = true;
+    rider.securityDeposit = 5000;
+    await rider.save();
+
+    const updated = await Rider.findById(rider._id).select('-password');
+    res.json({
+      success: true,
+      message: 'Security deposit of Rs.5000 confirmed.',
+      rider: updated,
+    });
+  } catch (err) { next(err); }
+};
+
+// ─── GET /api/admin/rider/:id/deposit-image ───────────────────────────────────
+exports.getRiderDepositImage = async (req, res, next) => {
+  try {
+    const rider = await Rider.findById(req.params.id).select(
+      'depositReceiptImage depositPaid securityDeposit name phone'
+    );
+
+    if (!rider)
+      return res.status(404).json({ success: false, message: 'Rider not found.' });
+
+    if (!rider.depositReceiptImage || !String(rider.depositReceiptImage).trim()) {
+      return res.status(404).json({
+        success: false,
+        message: 'No deposit receipt uploaded yet.',
+      });
+    }
+
+    res.json({
+      success: true,
+      rider: {
+        name: rider.name,
+        phone: rider.phone,
+        depositPaid: rider.depositPaid,
+        securityDeposit: rider.securityDeposit,
+      },
+      depositReceiptImage: rider.depositReceiptImage,
+    });
   } catch (err) { next(err); }
 };

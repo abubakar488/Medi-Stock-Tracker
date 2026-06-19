@@ -101,4 +101,9 @@ export const errandAPI = {
   cancel: (id) => api.patch(`/errand/${id}/status`, { status: 'cancelled' }),
 };
 
+export const orderChatAPI = {
+  getMessages: (orderId, since) => api.get(`/order/${orderId}/messages`, { params: since ? { since } : {} }),
+  sendMessage: (orderId, text) => api.post(`/order/${orderId}/messages`, { text }),
+};
+
 export default api;

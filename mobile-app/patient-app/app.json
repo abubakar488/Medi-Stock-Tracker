@@ -45,7 +45,9 @@
           "locationAlwaysAndWhenInUsePermission": "MediStock Tracker needs your location to show nearby pharmacies."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "expo-asset",
+      "expo-font"
     ],
     "extra": {
       "eas": {

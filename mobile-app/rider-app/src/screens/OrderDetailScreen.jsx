@@ -1,24 +1,51 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
-  ScrollView, ActivityIndicator, Linking, Share, Alert,
+  ScrollView, ActivityIndicator, Linking, Share, Alert, TextInput,
+  Modal, KeyboardAvoidingView, Platform,
 } from 'react-native';
-import { riderOrderAPI } from '../services/api';
+import { riderOrderAPI, riderOrderChatAPI, riderCashAPI } from '../services/api';
 
 export default function OrderDetailScreen({ orderId, onBack }) {
   const [order,   setOrder]   = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy,    setBusy]    = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [deliveryOtp, setDeliveryOtp] = useState('');
+  const [cashAmount, setCashAmount] = useState('');
+  const [cashBusy, setCashBusy] = useState(false);
+  const [cashDone, setCashDone] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatText, setChatText] = useState('');
+  const [sendingChat, setSendingChat] = useState(false);
+  const [chatAvailable, setChatAvailable] = useState(false);
+
+  const loadChat = async () => {
+    try {
+      const res = await riderOrderChatAPI.getMessages(orderId);
+      setChatMessages(res.data.messages || []);
+      setChatAvailable(res.data.chatAvailable || false);
+    } catch { setChatAvailable(false); }
+  };
 
   const load = async () => {
     try {
       const res = await riderOrderAPI.getById(orderId);
       setOrder(res.data.order);
+      await loadChat();
     } catch {}
     finally { setLoading(false); }
   };
 
   useEffect(() => { load(); }, [orderId]);
+
+  useEffect(() => {
+    if (order?.paymentStatus === 'collected') {
+      setCashDone(true);
+      if (order.cashCollectedAmount) setCashAmount(String(order.cashCollectedAmount));
+    }
+  }, [order?.paymentStatus, order?.cashCollectedAmount]);
 
   const updateStatus = async (newStatus) => {
     Alert.alert(
@@ -63,6 +90,62 @@ export default function OrderDetailScreen({ orderId, onBack }) {
   const callCustomer = () => {
     if (!order?.patientId?.phone) return;
     Linking.openURL(`tel:${order.patientId.phone}`);
+  };
+
+  const handleSendDeliveryOtp = async () => {
+    setBusy(true);
+    try {
+      await riderOrderAPI.sendDeliveryOtp(orderId);
+      setOtpSent(true);
+      Alert.alert('OTP Sent', 'OTP has been sent to the patient phone number.');
+    } catch (err) {
+      Alert.alert('Error', err.response?.data?.message || 'Failed to send OTP. Check SMS Gateway app.');
+    } finally { setBusy(false); }
+  };
+
+  const handleVerifyDeliveryOtp = async () => {
+    if (!deliveryOtp || deliveryOtp.length !== 6) {
+      Alert.alert('Error', 'Please enter the 6-digit OTP from the patient.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await riderOrderAPI.verifyDeliveryOtp(orderId, { otp: deliveryOtp });
+      await load();
+      Alert.alert('Success', 'Delivery confirmed! Order marked as delivered.');
+      setDeliveryOtp('');
+      setOtpSent(false);
+    } catch (err) {
+      Alert.alert('Wrong OTP', err.response?.data?.message || 'OTP is incorrect. Ask the patient again.');
+    } finally { setBusy(false); }
+  };
+
+  const handleCashCollection = async () => {
+    const amount = parseFloat(cashAmount);
+    if (!cashAmount || isNaN(amount) || amount < 0) {
+      Alert.alert('Error', 'Please enter a valid amount.');
+      return;
+    }
+    Alert.alert(
+      'Confirm Cash Collection',
+      `You collected Rs.${amount} from the patient. Submit this to the pharmacy?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Submit',
+          onPress: async () => {
+            setCashBusy(true);
+            try {
+              await riderCashAPI.recordCollection(orderId, amount);
+              setCashDone(true);
+              Alert.alert('Done', 'Cash collection recorded successfully.');
+            } catch (err) {
+              Alert.alert('Error', err.response?.data?.message || 'Failed to record cash.');
+            } finally { setCashBusy(false); }
+          },
+        },
+      ]
+    );
   };
 
   if (loading) return (
@@ -204,17 +287,74 @@ export default function OrderDetailScreen({ orderId, onBack }) {
               </TouchableOpacity>
             )}
             {isReached && (
-              <TouchableOpacity
-                style={[s.actionBtn, { backgroundColor: '#10b981' }, busy && s.actionBtnDim]}
-                onPress={() => updateStatus('delivered')}
-                disabled={busy}>
-                {busy ? (
-                  <ActivityIndicator color="#fff" />
+              <View style={[s.card, { borderColor: '#f59e0b' }]}>
+                <Text style={s.cardTitle}>🔐 Delivery Verification</Text>
+                {!otpSent ? (
+                  <>
+                    <Text style={{ color: '#94a3b8', fontSize: 13, marginBottom: 16, lineHeight: 20 }}>
+                      You have reached the customer location. Send an OTP to the patient phone to verify delivery.
+                    </Text>
+                    <TouchableOpacity
+                      style={[s.actionBtn, { backgroundColor: '#f59e0b' }, busy && s.actionBtnDim]}
+                      onPress={handleSendDeliveryOtp}
+                      disabled={busy}
+                    >
+                      {busy
+                        ? <ActivityIndicator color="#fff" />
+                        : <>
+                            <Text style={s.actionBtnIcon}>📱</Text>
+                            <Text style={s.actionBtnTxt}>Send OTP to Patient</Text>
+                          </>}
+                    </TouchableOpacity>
+                  </>
                 ) : (
                   <>
-                    <Text style={s.actionBtnIcon}>✅</Text>
-                    <Text style={s.actionBtnTxt}>Mark as Delivered</Text>
+                    <Text style={{ color: '#6ee7b7', fontSize: 13, marginBottom: 12 }}>
+                      OTP sent to patient phone. Ask the patient for the OTP code.
+                    </Text>
+                    <TextInput
+                      style={{
+                        backgroundColor: '#0f172a', borderRadius: 12, padding: 14,
+                        color: '#fff', fontSize: 24, fontWeight: '800', textAlign: 'center',
+                        letterSpacing: 10, borderWidth: 1, borderColor: '#334155', marginBottom: 12,
+                      }}
+                      placeholder="Patient OTP"
+                      placeholderTextColor="#475569"
+                      keyboardType="numeric"
+                      maxLength={6}
+                      value={deliveryOtp}
+                      onChangeText={setDeliveryOtp}
+                    />
+                    <TouchableOpacity
+                      style={[s.actionBtn, { backgroundColor: '#10b981' }, busy && s.actionBtnDim]}
+                      onPress={handleVerifyDeliveryOtp}
+                      disabled={busy}
+                    >
+                      {busy
+                        ? <ActivityIndicator color="#fff" />
+                        : <>
+                            <Text style={s.actionBtnIcon}>🔓</Text>
+                            <Text style={s.actionBtnTxt}>Verify OTP & Complete Delivery</Text>
+                          </>}
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={handleSendDeliveryOtp} style={{ marginTop: 10, alignItems: 'center' }}>
+                      <Text style={{ color: '#64748b', fontSize: 12 }}>Resend OTP</Text>
+                    </TouchableOpacity>
                   </>
+                )}
+              </View>
+            )}
+            {chatAvailable && (
+              <TouchableOpacity
+                style={{ backgroundColor: '#1e293b', borderRadius: 12, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}
+                onPress={() => { setChatOpen(true); loadChat(); }}
+              >
+                <Text style={{ fontSize: 20 }}>💬</Text>
+                <Text style={{ color: '#a5b4fc', fontWeight: '700', fontSize: 15 }}>Chat with Patient</Text>
+                {chatMessages.length > 0 && (
+                  <View style={{ backgroundColor: '#6366f1', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, marginLeft: 'auto' }}>
+                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{chatMessages.length}</Text>
+                  </View>
                 )}
               </TouchableOpacity>
             )}
@@ -222,11 +362,57 @@ export default function OrderDetailScreen({ orderId, onBack }) {
         )}
 
         {isDelivered && (
-          <View style={s.deliveredCard}>
-            <Text style={{ fontSize: 40, marginBottom: 12 }}>🎉</Text>
-            <Text style={s.deliveredCardTitle}>Order Delivered!</Text>
-            <Text style={s.deliveredCardSub}>Great job! The order was delivered successfully.</Text>
-          </View>
+          <>
+            <View style={s.deliveredCard}>
+              <Text style={{ fontSize: 40, marginBottom: 12 }}>🎉</Text>
+              <Text style={s.deliveredCardTitle}>Order Delivered!</Text>
+              <Text style={s.deliveredCardSub}>Great job! The order was delivered successfully.</Text>
+            </View>
+
+            {!cashDone ? (
+              <View style={[s.card, { borderColor: '#f59e0b', marginTop: 12 }]}>
+                <Text style={s.cardTitle}>💰 Cash Collection</Text>
+                <Text style={{ color: '#94a3b8', fontSize: 13, marginBottom: 12, lineHeight: 20 }}>
+                  Enter the cash amount you collected from the patient and submit it to the pharmacy.
+                </Text>
+                <Text style={{ color: '#cbd5e1', fontSize: 13, marginBottom: 6 }}>
+                  Order Total: <Text style={{ color: '#10b981', fontWeight: '800' }}>Rs.{order.totalAmount}</Text>
+                </Text>
+                <TextInput
+                  style={{
+                    backgroundColor: '#0f172a', borderRadius: 12, padding: 14,
+                    color: '#fff', fontSize: 20, fontWeight: '700', textAlign: 'center',
+                    borderWidth: 1, borderColor: '#334155', marginBottom: 12,
+                  }}
+                  placeholder="Amount Collected (Rs.)"
+                  placeholderTextColor="#475569"
+                  keyboardType="numeric"
+                  value={cashAmount}
+                  onChangeText={setCashAmount}
+                />
+                <TouchableOpacity
+                  style={[s.actionBtn, { backgroundColor: '#f59e0b' }, cashBusy && s.actionBtnDim]}
+                  onPress={handleCashCollection}
+                  disabled={cashBusy}
+                >
+                  {cashBusy
+                    ? <ActivityIndicator color="#fff" />
+                    : <>
+                        <Text style={s.actionBtnIcon}>💵</Text>
+                        <Text style={s.actionBtnTxt}>Submit Cash to Pharmacy</Text>
+                      </>}
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={[s.card, { borderColor: '#10b981', marginTop: 12, alignItems: 'center' }]}>
+                <Text style={{ fontSize: 32, marginBottom: 8 }}>💵</Text>
+                <Text style={{ color: '#10b981', fontWeight: '800', fontSize: 16 }}>Cash Submitted!</Text>
+                <Text style={{ color: '#94a3b8', fontSize: 13, marginTop: 4 }}>
+                  Rs.{cashAmount} recorded successfully.
+                </Text>
+              </View>
+            )}
+          </>
         )}
 
         {isCancelled && (
@@ -238,6 +424,66 @@ export default function OrderDetailScreen({ orderId, onBack }) {
         )}
 
       </ScrollView>
+
+      <Modal visible={chatOpen} animationType="slide">
+        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: '#0f172a' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 54, paddingBottom: 16, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#1e293b', gap: 12 }}>
+            <TouchableOpacity onPress={() => setChatOpen(false)}>
+              <Text style={{ fontSize: 32, color: '#fff' }}>‹</Text>
+            </TouchableOpacity>
+            <Text style={{ fontSize: 16, fontWeight: '800', color: '#fff', flex: 1 }}>Chat with Patient</Text>
+            <TouchableOpacity onPress={loadChat}>
+              <Text style={{ fontSize: 20, color: '#10b981' }}>↻</Text>
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={{ flex: 1, padding: 16 }} contentContainerStyle={{ paddingBottom: 20 }}>
+            {chatMessages.length === 0 && (
+              <Text style={{ color: '#475569', textAlign: 'center', marginTop: 40 }}>No messages yet.</Text>
+            )}
+            {chatMessages.map((msg) => {
+              const isMe = msg.senderRole === 'rider';
+              return (
+                <View key={String(msg._id)} style={{ alignItems: isMe ? 'flex-end' : 'flex-start', marginBottom: 10 }}>
+                  <View style={{ backgroundColor: isMe ? '#10b981' : '#1e293b', borderRadius: 14, padding: 12, maxWidth: '80%' }}>
+                    <Text style={{ color: '#fff', fontSize: 14 }}>{msg.text}</Text>
+                    <Text style={{ color: isMe ? '#a7f3d0' : '#64748b', fontSize: 10, marginTop: 4 }}>
+                      {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
+          </ScrollView>
+          <View style={{ flexDirection: 'row', padding: 12, paddingBottom: Platform.OS === 'ios' ? 30 : 12, borderTopWidth: 1, borderTopColor: '#1e293b', gap: 10 }}>
+            <TextInput
+              style={{ flex: 1, backgroundColor: '#1e293b', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, color: '#fff', fontSize: 14 }}
+              placeholder="Type a message..."
+              placeholderTextColor="#475569"
+              value={chatText}
+              onChangeText={setChatText}
+              multiline
+            />
+            <TouchableOpacity
+              style={{ backgroundColor: '#10b981', borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center', opacity: sendingChat ? 0.6 : 1 }}
+              onPress={async () => {
+                const t = chatText.trim();
+                if (!t) return;
+                setSendingChat(true);
+                try {
+                  await riderOrderChatAPI.sendMessage(orderId, t);
+                  setChatText('');
+                  await loadChat();
+                } catch (e) {
+                  Alert.alert('Chat', e.response?.data?.message || 'Could not send.');
+                } finally { setSendingChat(false); }
+              }}
+              disabled={sendingChat}
+            >
+              {sendingChat ? <ActivityIndicator color="#fff" size="small" /> : <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>↑</Text>}
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }

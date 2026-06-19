@@ -289,6 +289,44 @@ function buildImportPayload(buffer, originalname, pharmacyId) {
   return { rowsAnalysed: rawRows.length, toInsert, rowErrors, emptyRowsSkipped, fatal: null };
 }
 
+function normMatch(s) {
+  return String(s || '').trim().toLowerCase();
+}
+
+/** Dedupe key within a single file: batch wins over name when batch is present. */
+function importRowKey(doc) {
+  const batch = normMatch(doc.batchNumber);
+  if (batch) return `batch:${batch}`;
+  return `name:${normMatch(doc.name)}`;
+}
+
+/** Merge duplicate rows in the same upload (sum quantities). */
+function mergeImportRows(docs) {
+  const byKey = new Map();
+  for (const doc of docs) {
+    const key = importRowKey(doc);
+    const prev = byKey.get(key);
+    if (prev) prev.quantity += doc.quantity;
+    else byKey.set(key, { ...doc });
+  }
+  return [...byKey.values()];
+}
+
+/**
+ * Find existing inventory row for this pharmacy.
+ * Batch number match when the import row has a batch; otherwise match by medicine name.
+ */
+function findExistingRecord(doc, existingList) {
+  const batchNorm = normMatch(doc.batchNumber);
+  if (batchNorm) {
+    return existingList.find((e) => normMatch(e.batchNumber) === batchNorm) || null;
+  }
+  const nameNorm = normMatch(doc.name);
+  const matches = existingList.filter((e) => normMatch(e.name) === nameNorm);
+  if (!matches.length) return null;
+  return matches.find((e) => !normMatch(e.batchNumber)) || matches[0];
+}
+
 /**
  * @param {Buffer} buffer
  * @param {string} originalname
@@ -331,18 +369,53 @@ async function importInventoryFromFile(buffer, originalname, pharmacyId, options
     };
   }
 
-  const inserted = await HostedInventory.insertMany(toInsert, { ordered: false });
-  const imported = inserted.length;
+  toInsert = mergeImportRows(toInsert);
+
+  const existingList = await HostedInventory.find({ pharmacyId }).lean();
+  const bulkOps = [];
+  let created = 0;
+  let updated = 0;
+
+  for (const doc of toInsert) {
+    const match = findExistingRecord(doc, existingList);
+    if (match) {
+      bulkOps.push({
+        updateOne: {
+          filter: { _id: match._id, pharmacyId },
+          update: { $inc: { quantity: doc.quantity } },
+        },
+      });
+      match.quantity = (match.quantity || 0) + doc.quantity;
+      updated += 1;
+    } else {
+      bulkOps.push({ insertOne: { document: doc } });
+      existingList.push({ ...doc, quantity: doc.quantity });
+      created += 1;
+    }
+  }
+
+  if (bulkOps.length) {
+    await HostedInventory.bulkWrite(bulkOps, { ordered: false });
+  }
+
+  const imported = created + updated;
+  const parts = [];
+  if (created) parts.push(`${created} added`);
+  if (updated) parts.push(`${updated} stock updated`);
+  const summary = parts.length ? parts.join(', ') : `${imported} medicine${imported === 1 ? '' : 's'}`;
+
   return {
     success: imported > 0,
     imported,
+    created,
+    updated,
     rowsAnalysed,
     rowErrors,
     emptyRowsSkipped,
     message:
       rowErrors.length === 0
-        ? `Successfully imported ${imported} medicine${imported === 1 ? '' : 's'}.`
-        : `Imported ${imported} medicine${imported === 1 ? '' : 's'}; ${rowErrors.length} row(s) reported issues.`,
+        ? `Successfully imported: ${summary}.`
+        : `Imported: ${summary}; ${rowErrors.length} row(s) reported issues.`,
   };
 }
 

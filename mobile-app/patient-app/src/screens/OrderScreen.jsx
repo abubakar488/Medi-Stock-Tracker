@@ -248,7 +248,7 @@ export default function OrderScreen({ route, navigation }) {
             <View style={[s.infoCardIcon, { backgroundColor: delLoc ? '#f0fdf4' : '#fff7ed' }]}>
               {locLoading
                 ? <ActivityIndicator size="small" color="#10b981" />
-                : <Text style={{ fontSize: 24 }}>{delLoc ? '✅' : '📍'}</Text>}
+                : <Text style={{ fontSize: 24 }}>{delLoc ? '📍' : '📍'}</Text>}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.infoCardTitle}>
@@ -348,7 +348,15 @@ export default function OrderScreen({ route, navigation }) {
                 const stars = rc > 0 ? `${avg.toFixed(1)} ★ (${rc} reviews)` : 'New — no ratings yet';
                 const dist = r.distanceKm != null ? `${r.distanceKm} km from pickup` : '';
                 return (
-                  <View key={String(r._id)} style={[s.riderCard, s.riderCardInd]}>
+                  <TouchableOpacity
+                    key={String(r._id)}
+                    style={[s.riderCard, s.riderCardInd]}
+                    activeOpacity={0.8}
+                    onPress={() => navigation.navigate('RidersTab', {
+                      screen: 'RequestErrand',
+                      params: { rider: r, pharmacy, medicine },
+                    })}
+                  >
                     {idx === 0 && (
                       <View style={s.nearestBadge}><Text style={s.nearestBadgeTxt}>Nearest</Text></View>
                     )}
@@ -361,7 +369,8 @@ export default function OrderScreen({ route, navigation }) {
                       <Text style={s.riderStars}>{stars}</Text>
                     </View>
                     <Text style={s.indTag}>Independent</Text>
-                  </View>
+                    <Text style={{ fontSize: 11, color: '#6366f1', fontWeight: '700', marginTop: 4 }}>Tap to request →</Text>
+                  </TouchableOpacity>
                 );
               })}
               <Text style={s.riderHint}>

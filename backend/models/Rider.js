@@ -32,6 +32,19 @@ const RiderSchema = new mongoose.Schema(
     /** Rolling average from patient “rider” stars on delivered orders (updated by rating API). */
     averageRiderRating: { type: Number, default: 0, min: 0, max: 5 },
     riderRatingCount:   { type: Number, default: 0, min: 0 },
+
+    currentLocation: {
+      type: { type: String, enum: ['Point'], default: 'Point' },
+      coordinates: { type: [Number], default: [0, 0] },
+    },
+    fcmToken: { type: String, default: '' },
+    securityDeposit: { type: Number, default: 0 },
+    depositPaid: { type: Boolean, default: false },
+    depositReceiptImage: { type: String, default: '' },
+    bikeImage:              { type: String, default: '' },
+    securityFeeScreenshot:  { type: String, default: '' },
+    totalDeliveries: { type: Number, default: 0 },
+    walletBalance: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
@@ -59,5 +72,7 @@ RiderSchema.pre('save', async function (next) {
 RiderSchema.methods.comparePassword = function (candidatePassword) {
   return bcrypt.compare(candidatePassword, this.password);
 };
+
+RiderSchema.index({ currentLocation: '2dsphere' });
 
 module.exports = mongoose.model('Rider', RiderSchema);

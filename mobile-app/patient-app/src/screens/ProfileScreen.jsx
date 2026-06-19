@@ -4,7 +4,12 @@ import {
   TextInput, ScrollView, Alert, ActivityIndicator, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
+import * as WebBrowser from 'expo-web-browser';
+import * as Google from 'expo-auth-session/providers/google';
 import { authAPI } from '../services/api';
+
+WebBrowser.maybeCompleteAuthSession();
 
 function useOtpTimer(active) {
   const [secs, setSecs] = React.useState(180);
@@ -19,13 +24,114 @@ function useOtpTimer(active) {
 }
 const fmt = s => `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
 
+function hasGoogleClientConfigured() {
+  const web = (process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '').trim();
+  if (!web) return false;
+  // Google rejects native flows that use the Web client ID as client_id (policy / invalid_request).
+  if (Platform.OS === 'ios') return !!(process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || '').trim();
+  if (Platform.OS === 'android') return !!(process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '').trim();
+  return true;
+}
+
+/** Must match Google Cloud → OAuth Web client → Authorized redirect URIs (add this exact URI). */
+function nativeGoogleRedirectUri() {
+  const raw = Constants.expoConfig?.scheme;
+  const scheme = typeof raw === 'string' && raw.trim() ? raw.trim() : 'com.medistock.patient';
+  return `${scheme}:/oauthredirect`;
+}
+
+/** Google OAuth via Expo AuthSession — only mounted when required client IDs are set. */
+function PatientGoogleSignIn({ onSuccess, setFormError }) {
+  const [busy, setBusy] = useState(false);
+  const web = (process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '').trim();
+  const ios = (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || '').trim();
+  const android = (process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '').trim();
+
+  const googleConfig = { webClientId: web };
+  if (Platform.OS === 'ios') googleConfig.iosClientId = ios;
+  if (Platform.OS === 'android') googleConfig.androidClientId = android;
+  if (Platform.OS !== 'web') googleConfig.redirectUri = nativeGoogleRedirectUri();
+
+  const [request, response, promptAsync] = Google.useAuthRequest(
+    googleConfig,
+    Platform.OS === 'web' ? { path: 'oauthredirect' } : {}
+  );
+
+  useEffect(() => {
+    if (!response) return;
+    if (response.type === 'error') {
+      const msg = response.error?.message
+        || response.params?.error_description
+        || response.params?.error
+        || 'Google sign-in was cancelled.';
+      setFormError(String(msg));
+      return;
+    }
+    if (response.type !== 'success') return;
+
+    const idToken = response.authentication?.idToken || response.params?.id_token;
+    if (!idToken) {
+      setFormError('Google did not return an ID token. Check OAuth client IDs in Google Cloud Console.');
+      return;
+    }
+
+    let alive = true;
+    (async () => {
+      setBusy(true);
+      setFormError('');
+      try {
+        const res = await authAPI.googleLogin({ idToken });
+        if (!alive) return;
+        await AsyncStorage.setItem('token', res.data.token);
+        await AsyncStorage.setItem('patientInfo', JSON.stringify(res.data.user));
+        onSuccess(res.data.user);
+      } catch (e) {
+        if (alive) setFormError(e.response?.data?.message || e.message || 'Google sign-in failed.');
+      } finally {
+        if (alive) setBusy(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [response, onSuccess, setFormError]);
+
+  return (
+    <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 20, marginBottom: 12 }}>
+        <View style={{ flex: 1, height: 1, backgroundColor: '#334155' }} />
+        <Text style={{ color: '#64748b', paddingHorizontal: 12, fontSize: 13 }}>or</Text>
+        <View style={{ flex: 1, height: 1, backgroundColor: '#334155' }} />
+      </View>
+      <TouchableOpacity
+        style={[a.btnGoogle, busy && a.btnDim]}
+        onPress={() => { setFormError(''); promptAsync(); }}
+        disabled={!request || busy}
+      >
+        {busy
+          ? <ActivityIndicator color="#0f172a" />
+          : <Text style={a.btnGoogleTxt}>Continue with Google</Text>}
+      </TouchableOpacity>
+      <Text style={a.googleHint}>
+        {Constants.executionEnvironment === ExecutionEnvironment.StoreClient
+          ? 'Expo Go often cannot complete Google OAuth; use a dev build (npx expo run:android or npx expo run:ios). '
+          : ''}
+        In Google Cloud Console use separate Web, iOS, and Android OAuth clients; add redirect URI{' '}
+        <Text style={{ fontWeight: '800', color: '#94a3b8' }}>{nativeGoogleRedirectUri()}</Text>
+        {' '}to the Web client. If the consent screen is in Testing, add your Google account under Test users.
+      </Text>
+    </>
+  );
+}
+
 function AuthScreen({ onSuccess }) {
   const [mode,       setMode]       = useState('login');   // 'login' | 'register' | 'otp' | 'forgot' | 'forgot_otp' | 'reset'
   const [form,       setForm]       = useState({ name: '', phone: '', email: '', password: '', confirm: '' });
   const [loading,    setLoading]    = useState(false);
   const [error,      setError]      = useState('');
   const [otpVal,     setOtpVal]     = useState('');
+  const [otpMethod,  setOtpMethod]  = useState('email');
   const [forgotEmail,setForgotEmail]= useState('');
+  const [forgotPhone,setForgotPhone]= useState('');
+  const [forgotOtpMethod, setForgotOtpMethod] = useState('email');
   const [forgotOtp,  setForgotOtp]  = useState('');
   const [newPw,      setNewPw]      = useState('');
   const [cnewPw,     setCnewPw]     = useState('');
@@ -53,12 +159,12 @@ function AuthScreen({ onSuccess }) {
     setError('');
     if (!form.name)   { setError('Full name is required.'); return; }
     if (!form.phone)  { setError('Phone number is required.'); return; }
-    if (!form.email)  { setError('Email is required.'); return; }
+    if (otpMethod === 'email' && !form.email)  { setError('Email is required for email OTP.'); return; }
     if (!form.password || form.password.length < 6) { setError('Password must be at least 6 characters.'); return; }
     if (form.password !== form.confirm) { setError('Passwords do not match.'); return; }
     setLoading(true);
     try {
-      await authAPI.sendRegisterOtp({ name: form.name, phone: form.phone, email: form.email, password: form.password });
+      await authAPI.sendRegisterOtp({ name: form.name, phone: form.phone, email: form.email, password: form.password, otpMethod });
       setMode('otp'); setOtpVal(''); setError('');
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to send OTP.');
@@ -71,7 +177,7 @@ function AuthScreen({ onSuccess }) {
     if (!otpVal) { setError('Please enter the OTP.'); return; }
     setLoading(true);
     try {
-      const res = await authAPI.verifyRegisterOtp({ email: form.email, otp: otpVal });
+      const res = await authAPI.verifyRegisterOtp({ phone: form.phone, email: form.email, otp: otpVal, otpMethod });
       await AsyncStorage.setItem('token',       res.data.token);
       await AsyncStorage.setItem('patientInfo', JSON.stringify(res.data.user));
       onSuccess(res.data.user);
@@ -83,7 +189,7 @@ function AuthScreen({ onSuccess }) {
   const doResendRegisterOtp = async () => {
     setLoading(true); setError('');
     try {
-      await authAPI.resendRegisterOtp({ email: form.email });
+      await authAPI.resendRegisterOtp({ phone: form.phone, email: form.email, otpMethod });
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to resend OTP.');
     } finally { setLoading(false); }
@@ -92,10 +198,11 @@ function AuthScreen({ onSuccess }) {
   // ── Forgot Password ────────────────────────────────────────────────────────
   const doForgotSendOtp = async () => {
     setError('');
-    if (!forgotEmail) { setError('Please enter your email.'); return; }
+    if (forgotOtpMethod === 'email' && !forgotEmail) { setError('Please enter your email.'); return; }
+    if (forgotOtpMethod === 'sms' && !forgotPhone) { setError('Please enter your phone number.'); return; }
     setLoading(true);
     try {
-      await authAPI.forgotPassword({ email: forgotEmail });
+      await authAPI.forgotPassword({ email: forgotEmail, phone: forgotPhone, otpMethod: forgotOtpMethod });
       setMode('forgot_otp'); setForgotOtp(''); setError('');
     } catch (err) {
       setError(err.response?.data?.message || 'Email not found.');
@@ -110,8 +217,8 @@ function AuthScreen({ onSuccess }) {
     if (newPw.length < 6)     { setError('Password must be at least 6 characters.'); return; }
     setLoading(true);
     try {
-      await authAPI.resetPassword({ email: forgotEmail, otp: forgotOtp, newPassword: newPw });
-      setMode('login'); setError(''); setForgotEmail(''); setForgotOtp(''); setNewPw(''); setCnewPw('');
+      await authAPI.resetPassword({ email: forgotEmail, phone: forgotPhone, otp: forgotOtp, newPassword: newPw, otpMethod: forgotOtpMethod });
+      setMode('login'); setError(''); setForgotEmail(''); setForgotPhone(''); setForgotOtp(''); setNewPw(''); setCnewPw('');
       Alert.alert('Success', 'Password reset successfully! Please login with your new password.');
     } catch (err) {
       setError(err.response?.data?.message || 'Reset failed. Check OTP and try again.');
@@ -121,7 +228,7 @@ function AuthScreen({ onSuccess }) {
   const doResendForgotOtp = async () => {
     setLoading(true); setError('');
     try {
-      await authAPI.forgotPassword({ email: forgotEmail });
+      await authAPI.forgotPassword({ email: forgotEmail, phone: forgotPhone, otpMethod: forgotOtpMethod });
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to resend OTP.');
     } finally { setLoading(false); }
@@ -136,7 +243,9 @@ function AuthScreen({ onSuccess }) {
     : [
         { label: 'Full Name',        key: 'name',     type: 'default',   placeholder: 'Your full name',   secure: false },
         { label: 'Phone Number',     key: 'phone',    type: 'phone-pad', placeholder: '03XXXXXXXXX',      secure: false },
-        { label: 'Email Address',    key: 'email',    type: 'email-address', placeholder: 'your@email.com', secure: false },
+        ...(otpMethod === 'email'
+          ? [{ label: 'Email Address', key: 'email', type: 'email-address', placeholder: 'your@email.com', secure: false }]
+          : []),
         { label: 'Password',         key: 'password', type: 'default',   placeholder: 'Min 6 characters', secure: true  },
         { label: 'Confirm Password', key: 'confirm',  type: 'default',   placeholder: 'Repeat password',  secure: true  },
       ];
@@ -147,8 +256,10 @@ function AuthScreen({ onSuccess }) {
       <ScrollView contentContainerStyle={a.scroll} keyboardShouldPersistTaps="handled">
         <View style={a.brand}>
           <View style={a.brandIcon}><Text style={{ fontSize:32 }}>📧</Text></View>
-          <Text style={a.brandName}>Verify Email</Text>
-          <Text style={a.brandSub}>OTP sent to {form.email}</Text>
+          <Text style={a.brandName}>Verify OTP</Text>
+          <Text style={a.brandSub}>
+            OTP sent to {otpMethod === 'sms' ? form.phone : form.email}
+          </Text>
         </View>
         <View style={a.card}>
           <View style={{ alignItems:'center', marginBottom:16 }}>
@@ -163,7 +274,7 @@ function AuthScreen({ onSuccess }) {
               placeholderTextColor="#475569" keyboardType="number-pad" maxLength={6} />
           </View>
           <TouchableOpacity style={[a.btn, loading && a.btnDim]} onPress={doVerifyRegisterOtp} disabled={loading}>
-            {loading ? <ActivityIndicator color="#fff" /> : <Text style={a.btnTxt}>✅ Verify & Create Account</Text>}
+            {loading ? <ActivityIndicator color="#fff" /> : <Text style={a.btnTxt}>Verify & Create Account</Text>}
           </TouchableOpacity>
           <TouchableOpacity style={[a.btn, { marginTop:10, backgroundColor: otpSecs>0 ? '#1e293b' : 'transparent', borderWidth:1, borderColor: otpSecs>0?'#334155':'#10b981' }]}
             onPress={doResendRegisterOtp} disabled={otpSecs > 0 || loading}>
@@ -194,10 +305,38 @@ function AuthScreen({ onSuccess }) {
         <View style={a.card}>
           {error ? <View style={a.errorBox}><Text style={a.errorTxt}>{error}</Text></View> : null}
           <View style={a.field}>
-            <Text style={a.label}>Email Address</Text>
-            <TextInput style={a.input} value={forgotEmail} onChangeText={setForgotEmail}
-              placeholder="your@email.com" placeholderTextColor="#475569"
-              keyboardType="email-address" autoCapitalize="none" />
+            <Text style={a.label}>OTP Method</Text>
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+              <TouchableOpacity
+                style={{
+                  flex: 1, padding: 12, borderRadius: 12, alignItems: 'center',
+                  backgroundColor: forgotOtpMethod === 'email' ? '#10b981' : '#1e293b',
+                  borderWidth: 1, borderColor: forgotOtpMethod === 'email' ? '#10b981' : '#334155',
+                }}
+                onPress={() => setForgotOtpMethod('email')}
+              >
+                <Text style={{ color: '#fff', fontWeight: '700' }}>Email OTP</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{
+                  flex: 1, padding: 12, borderRadius: 12, alignItems: 'center',
+                  backgroundColor: forgotOtpMethod === 'sms' ? '#6366f1' : '#1e293b',
+                  borderWidth: 1, borderColor: forgotOtpMethod === 'sms' ? '#6366f1' : '#334155',
+                }}
+                onPress={() => setForgotOtpMethod('sms')}
+              >
+                <Text style={{ color: '#fff', fontWeight: '700' }}>SMS OTP</Text>
+              </TouchableOpacity>
+            </View>
+            {forgotOtpMethod === 'email' ? (
+              <TextInput style={a.input} value={forgotEmail} onChangeText={setForgotEmail}
+                placeholder="your@email.com" placeholderTextColor="#475569"
+                keyboardType="email-address" autoCapitalize="none" />
+            ) : (
+              <TextInput style={a.input} value={forgotPhone} onChangeText={setForgotPhone}
+                placeholder="03XXXXXXXXX" placeholderTextColor="#475569"
+                keyboardType="phone-pad" autoCapitalize="none" />
+            )}
           </View>
           <TouchableOpacity style={[a.btn, loading && a.btnDim]} onPress={doForgotSendOtp} disabled={loading}>
             {loading ? <ActivityIndicator color="#fff" /> : <Text style={a.btnTxt}>Send OTP →</Text>}
@@ -217,7 +356,7 @@ function AuthScreen({ onSuccess }) {
         <View style={a.brand}>
           <View style={[a.brandIcon, { backgroundColor:'#3b82f6' }]}><Text style={{ fontSize:32 }}>🔑</Text></View>
           <Text style={a.brandName}>Reset Password</Text>
-          <Text style={a.brandSub}>OTP sent to {forgotEmail}</Text>
+          <Text style={a.brandSub}>OTP sent to {forgotOtpMethod === 'sms' ? forgotPhone : forgotEmail}</Text>
         </View>
         <View style={a.card}>
           <View style={{ alignItems:'center', marginBottom:16 }}>
@@ -242,7 +381,7 @@ function AuthScreen({ onSuccess }) {
               placeholder="Repeat password" placeholderTextColor="#475569" secureTextEntry autoCapitalize="none" />
           </View>
           <TouchableOpacity style={[a.btn, loading && a.btnDim]} onPress={doForgotVerifyAndReset} disabled={loading}>
-            {loading ? <ActivityIndicator color="#fff" /> : <Text style={a.btnTxt}>✅ Reset Password</Text>}
+            {loading ? <ActivityIndicator color="#fff" /> : <Text style={a.btnTxt}>Reset Password</Text>}
           </TouchableOpacity>
           <TouchableOpacity style={[a.btn, { marginTop:10, backgroundColor:'transparent', borderWidth:1, borderColor: otpSecs>0?'#334155':'#10b981' }]}
             onPress={doResendForgotOtp} disabled={otpSecs > 0 || loading}>
@@ -295,6 +434,30 @@ function AuthScreen({ onSuccess }) {
               />
             </View>
           ))}
+          {!isLogin && (
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
+              <TouchableOpacity
+                style={{
+                  flex: 1, padding: 12, borderRadius: 12, alignItems: 'center',
+                  backgroundColor: otpMethod === 'email' ? '#10b981' : '#0f172a',
+                  borderWidth: 1, borderColor: otpMethod === 'email' ? '#10b981' : '#334155',
+                }}
+                onPress={() => setOtpMethod('email')}
+              >
+                <Text style={{ color: '#fff', fontWeight: '700' }}>Email OTP</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{
+                  flex: 1, padding: 12, borderRadius: 12, alignItems: 'center',
+                  backgroundColor: otpMethod === 'sms' ? '#6366f1' : '#0f172a',
+                  borderWidth: 1, borderColor: otpMethod === 'sms' ? '#6366f1' : '#334155',
+                }}
+                onPress={() => setOtpMethod('sms')}
+              >
+                <Text style={{ color: '#fff', fontWeight: '700' }}>SMS OTP</Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           <TouchableOpacity style={[a.btn, loading && a.btnDim]}
             onPress={isLogin ? doLogin : doSendRegisterOtp} disabled={loading}>
@@ -309,6 +472,10 @@ function AuthScreen({ onSuccess }) {
               <Text style={{ color:'#60a5fa', fontSize:13, fontWeight:'600' }}>Forgot Password?</Text>
             </TouchableOpacity>
           )}
+
+          {isLogin && hasGoogleClientConfigured() ? (
+            <PatientGoogleSignIn onSuccess={onSuccess} setFormError={setError} />
+          ) : null}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -435,6 +602,9 @@ const a = StyleSheet.create({
   btn:          { backgroundColor: '#10b981', borderRadius: 16, paddingVertical: 16, alignItems: 'center', marginTop: 8, shadowColor: '#10b981', shadowOpacity: 0.4, shadowRadius: 12, elevation: 6 },
   btnDim:       { backgroundColor: '#64748b', shadowOpacity: 0 },
   btnTxt:       { color: '#fff', fontWeight: '800', fontSize: 16 },
+  btnGoogle:    { backgroundColor: '#fff', borderRadius: 16, paddingVertical: 16, alignItems: 'center', marginTop: 4, borderWidth: 1, borderColor: '#e2e8f0' },
+  btnGoogleTxt: { color: '#0f172a', fontWeight: '800', fontSize: 16 },
+  googleHint:   { marginTop: 12, fontSize: 11, lineHeight: 16, color: '#64748b', textAlign: 'center' },
 });
 
 const p = StyleSheet.create({

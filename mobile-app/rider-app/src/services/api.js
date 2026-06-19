@@ -82,6 +82,8 @@ export const riderCashAPI = {
   recordCollection: (orderId, amountCollected) =>
     api.patch(`/cashlog/order/${orderId}/collect`, { amountCollected }),
   getMyLogs: () => api.get('/cashlog/rider/mine'),
+  submitToPharmacy: (logId) =>
+    api.patch(`/cashlog/${logId}/rider-submit`),
 };
 
 export const riderProfileAPI = {
@@ -96,6 +98,11 @@ export const riderErrandAPI = {
   updateStatus: (id, status) => api.patch(`/errand/${id}/status`, { status }),
   getMessages: (id) => api.get(`/errand/${id}/messages`),
   sendMessage: (id, text) => api.post(`/errand/${id}/messages`, { text }),
+};
+
+export const riderOrderChatAPI = {
+  getMessages: (orderId) => api.get(`/order/${orderId}/messages`),
+  sendMessage: (orderId, text) => api.post(`/order/${orderId}/messages`, { text }),
 };
 
 export default api;

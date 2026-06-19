@@ -1,7 +1,7 @@
 const Pharmacy        = require('../models/Pharmacy');
 const HostedInventory = require('../models/HostedInventory');
 const { fetchFromPharmacyApi, testPharmacyApiConnection } = require('../services/apiAdapterService');
-const { sendOtpEmail, verifyOtp } = require('../services/otpService');
+const { sendOtpEmail, sendOtpSms, verifyOtp } = require('../services/otpService');
 
 // ─── In-memory pending pharmacy registrations ─────────────────────────────────
 // Key: email, Value: { formData, certificateUrl }
@@ -34,10 +34,13 @@ exports.sendPharmacyRegisterOtp = async (req, res, next) => {
       licenseNumber, password, latitude, longitude,
       inventoryType, apiUrl, apiType,
     } = req.body;
+    const otpMethod = req.body.otpMethod === 'sms' ? 'sms' : 'email';
 
-    if (!pharmacyName || !ownerName || !address || !email || !contactNumber ||
+    if (!pharmacyName || !ownerName || !address || !contactNumber ||
         !licenseNumber || !password || !latitude || !longitude)
       return res.status(400).json({ success: false, message: 'All fields are required.' });
+    if (otpMethod === 'email' && !email)
+      return res.status(400).json({ success: false, message: 'Email is required for email OTP.' });
 
     const invType = inventoryType || 'hosted';
     if (!['api', 'hosted'].includes(invType))
@@ -46,7 +49,7 @@ exports.sendPharmacyRegisterOtp = async (req, res, next) => {
     if (invType === 'api' && (!apiUrl || !apiUrl.trim()))
       return res.status(400).json({ success: false, message: 'API URL is required when using your own API.' });
 
-    if (await Pharmacy.findOne({ email }))
+    if (email && await Pharmacy.findOne({ email }))
       return res.status(400).json({ success: false, message: 'Email already registered.' });
     if (await Pharmacy.findOne({ licenseNumber }))
       return res.status(400).json({ success: false, message: 'License number already registered.' });
@@ -63,14 +66,20 @@ exports.sendPharmacyRegisterOtp = async (req, res, next) => {
     }
 
     // Store pending registration data
-    pendingPharmacies.set(email, {
+    pendingPharmacies.set(contactNumber, {
       pharmacyName, ownerName, address, email, contactNumber,
       licenseNumber, password, latitude, longitude,
       inventoryType: invType,
       apiUrl: invType === 'api' ? apiUrl.trim() : null,
       apiType: invType === 'api' ? (apiType || 'standard') : 'standard',
+      otpMethod,
       certificateUrl,
     });
+
+    if (otpMethod === 'sms') {
+      await sendOtpSms(contactNumber, 'pharmacy_register');
+      return res.json({ success: true, message: 'OTP sent to your phone number via SMS.' });
+    }
 
     await sendOtpEmail(email, 'pharmacy_register');
     res.json({ success: true, message: 'OTP sent to your email. Please verify within 3 minutes.' });
@@ -81,18 +90,30 @@ exports.sendPharmacyRegisterOtp = async (req, res, next) => {
 // Step 2: Verify OTP → create pharmacy account
 exports.verifyPharmacyRegisterOtp = async (req, res, next) => {
   try {
-    const { email, otp } = req.body;
-    if (!email || !otp)
-      return res.status(400).json({ success: false, message: 'Email and OTP are required.' });
+    const { email, contactNumber, phone, otp } = req.body;
+    const phoneKey = contactNumber || phone;
+    if (!otp) return res.status(400).json({ success: false, message: 'OTP is required.' });
 
-    const result = verifyOtp(email, otp, 'pharmacy_register');
+    let pendingKey = phoneKey;
+    let pending = phoneKey ? pendingPharmacies.get(phoneKey) : null;
+    if (!pending && email) {
+      for (const [key, val] of pendingPharmacies.entries()) {
+        if ((val?.email || '').toLowerCase() === String(email).toLowerCase()) {
+          pendingKey = key;
+          pending = val;
+          break;
+        }
+      }
+    }
+    if (!pending)
+      return res.status(400).json({ success: false, message: 'Session expired. Please register again.' });
+
+    const identifier = pending.otpMethod === 'sms' ? pending.contactNumber : pending.email;
+    const result = verifyOtp(identifier, otp, 'pharmacy_register');
     if (!result.valid)
       return res.status(400).json({ success: false, message: result.reason });
 
-    const pending = pendingPharmacies.get(email);
-    if (!pending)
-      return res.status(400).json({ success: false, message: 'Session expired. Please register again.' });
-    pendingPharmacies.delete(email);
+    pendingPharmacies.delete(pendingKey);
 
     // Double-check duplicates
     if (await Pharmacy.findOne({ email: pending.email }))
@@ -128,12 +149,27 @@ exports.verifyPharmacyRegisterOtp = async (req, res, next) => {
 // ─── POST /api/pharmacy/resend-register-otp ──────────────────────────────────
 exports.resendPharmacyRegisterOtp = async (req, res, next) => {
   try {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ success: false, message: 'Email is required.' });
-    if (!pendingPharmacies.has(email))
+    const { email, contactNumber, phone } = req.body;
+    const phoneKey = contactNumber || phone;
+
+    let pending = phoneKey ? pendingPharmacies.get(phoneKey) : null;
+    if (!pending && email) {
+      for (const [, val] of pendingPharmacies.entries()) {
+        if ((val?.email || '').toLowerCase() === String(email).toLowerCase()) {
+          pending = val;
+          break;
+        }
+      }
+    }
+    if (!pending)
       return res.status(400).json({ success: false, message: 'No pending registration. Please start registration again.' });
 
-    await sendOtpEmail(email, 'pharmacy_register');
+    if (pending.otpMethod === 'sms') {
+      await sendOtpSms(pending.contactNumber, 'pharmacy_register');
+      return res.json({ success: true, message: 'OTP resent to your phone number via SMS.' });
+    }
+
+    await sendOtpEmail(pending.email, 'pharmacy_register');
     res.json({ success: true, message: 'OTP resent to your email.' });
   } catch (err) { next(err); }
 };

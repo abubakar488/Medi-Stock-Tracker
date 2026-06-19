@@ -37,4 +37,49 @@ function isFirebaseConfigured() {
   return !!admin;
 }
 
-module.exports = { verifyFirebaseToken, isFirebaseConfigured };
+async function sendFcmNotification(token, notification, data = {}) {
+  loadAdmin();
+  if (!admin || !token || !String(token).trim()) return false;
+  try {
+    const payload = {
+      token: String(token).trim(),
+      notification: {
+        title: notification?.title || '',
+        body: notification?.body || '',
+      },
+      data: Object.fromEntries(
+        Object.entries(data).map(([k, v]) => [k, v == null ? '' : String(v)])
+      ),
+    };
+    await admin.messaging().send(payload);
+    return true;
+  } catch (e) {
+    console.error('FCM send error:', e.message);
+    return false;
+  }
+}
+
+async function sendPushToToken(fcmToken, title, body, data = {}) {
+  if (!fcmToken) return;
+  loadAdmin();
+  if (!admin) return;
+  try {
+    const message = {
+      token: fcmToken,
+      notification: { title, body },
+      data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
+      android: { priority: 'high' },
+      apns: { payload: { aps: { sound: 'default' } } },
+    };
+    await admin.messaging().send(message);
+  } catch (err) {
+    console.warn('[FCM] Push failed:', err.message);
+  }
+}
+
+module.exports = {
+  verifyFirebaseToken,
+  isFirebaseConfigured,
+  sendFcmNotification,
+  sendPushToToken,
+};

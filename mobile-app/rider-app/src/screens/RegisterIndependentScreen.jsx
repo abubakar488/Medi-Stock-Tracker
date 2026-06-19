@@ -62,6 +62,7 @@ function docMime(file) {
 export default function RegisterIndependentScreen({ onBack, onRegistered }) {
   const [step, setStep] = useState(1);
   const [otp, setOtp] = useState('');
+  const [otpMethod, setOtpMethod] = useState('email');
 
   const [form, setForm] = useState({
     name: '',
@@ -77,6 +78,8 @@ export default function RegisterIndependentScreen({ onBack, onRegistered }) {
   });
   const [licenseFile, setLicenseFile] = useState(null);
   const [cnicFile, setCnicFile] = useState(null);
+  const [bikeImageFile, setBikeImageFile] = useState(null);
+  const [securityFeeFile, setSecurityFeeFile] = useState(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -116,13 +119,21 @@ export default function RegisterIndependentScreen({ onBack, onRegistered }) {
       setError('Upload both driving license and CNIC documents.');
       return;
     }
-    if (!form.name.trim() || !form.email.trim() || !form.phone.trim() || !form.cnic.trim()
+    if (!bikeImageFile || !securityFeeFile) {
+      setError('Upload your bike photo and security fee payment screenshot.');
+      return;
+    }
+    if (!form.name.trim() || !form.phone.trim() || !form.cnic.trim()
       || !form.drivingLicenseNumber.trim() || !form.vehicleRegistrationNumber.trim()) {
-      setError('Please complete all required fields (including email and phone).');
+      setError('Please complete all required fields.');
       return;
     }
     const email = form.email.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (otpMethod === 'email' && !email) {
+      setError('Email is required for email OTP.');
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setError('Enter a valid email address.');
       return;
     }
@@ -139,9 +150,15 @@ export default function RegisterIndependentScreen({ onBack, onRegistered }) {
         encoding: FileSystem.EncodingType.Base64,
       });
 
+      const bikeUri = await uriForMultipartUpload(bikeImageFile.uri, bikeImageFile.name);
+      const secFeeUri = await uriForMultipartUpload(securityFeeFile.uri, securityFeeFile.name);
+      const bikeImageBase64 = await FileSystem.readAsStringAsync(bikeUri, { encoding: FileSystem.EncodingType.Base64 });
+      const securityFeeBase64 = await FileSystem.readAsStringAsync(secFeeUri, { encoding: FileSystem.EncodingType.Base64 });
+
       await riderAuthAPI.independentSendRegisterOtp({
         name: form.name.trim(),
         email: email.toLowerCase(),
+        otpMethod,
         password: form.password,
         phone: form.phone.trim(),
         cnic: form.cnic.trim(),
@@ -155,6 +172,12 @@ export default function RegisterIndependentScreen({ onBack, onRegistered }) {
         cnicMimeType: docMime(cnicFile),
         licenseFileName: licenseFile.name || 'license.pdf',
         cnicFileName: cnicFile.name || 'cnic.pdf',
+        bikeImageBase64,
+        securityFeeBase64,
+        bikeImageMimeType: docMime(bikeImageFile),
+        securityFeeMimeType: docMime(securityFeeFile),
+        bikeImageFileName: bikeImageFile.name || 'bike.jpg',
+        securityFeeFileName: securityFeeFile.name || 'security_fee.jpg',
       });
       setStep(2);
       setOtp('');
@@ -180,8 +203,10 @@ export default function RegisterIndependentScreen({ onBack, onRegistered }) {
     setLoading(true);
     try {
       await riderAuthAPI.independentVerifyRegisterOtp({
+        phone: form.phone.trim(),
         email: form.email.trim().toLowerCase(),
         otp: otp.trim(),
+        otpMethod,
       });
       onRegistered?.();
     } catch (e) {
@@ -202,9 +227,11 @@ export default function RegisterIndependentScreen({ onBack, onRegistered }) {
     setLoading(true);
     try {
       await riderAuthAPI.independentResendRegisterOtp({
+        phone: form.phone.trim(),
         email: form.email.trim().toLowerCase(),
+        otpMethod,
       });
-      setInfo('A new code was sent to your email.');
+      setInfo(`A new code was sent to your ${otpMethod === 'sms' ? 'phone' : 'email'}.`);
     } catch (e) {
       const isTimeout = e.code === 'ECONNABORTED' || /timeout/i.test(String(e.message || ''));
       setError(
@@ -228,7 +255,7 @@ export default function RegisterIndependentScreen({ onBack, onRegistered }) {
         <Text style={s.sub}>
           {step === 1
             ? 'Enter your details and documents. We will email you a code to confirm your address before your application is sent for admin review.'
-            : `Enter the 6-digit code sent to ${form.email.trim() || 'your email'}.`}
+            : `Enter the 6-digit code sent to ${otpMethod === 'sms' ? (form.phone.trim() || 'your phone') : (form.email.trim() || 'your email')}.`}
         </Text>
 
         {info ? (
@@ -246,7 +273,23 @@ export default function RegisterIndependentScreen({ onBack, onRegistered }) {
         {step === 1 && (
           <View style={s.card}>
             <Text style={s.section}>Contact</Text>
-            <Field label="Email *" value={form.email} onChange={v => setForm(f => ({ ...f, email: v }))} keyboardType="email-address" />
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+              <TouchableOpacity
+                style={[s.fileBtn, { flex: 1, marginBottom: 0, backgroundColor: otpMethod === 'email' ? '#10b981' : '#0f172a' }]}
+                onPress={() => setOtpMethod('email')}
+              >
+                <Text style={s.fileBtnTxt}>Email OTP</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[s.fileBtn, { flex: 1, marginBottom: 0, backgroundColor: otpMethod === 'sms' ? '#6366f1' : '#0f172a' }]}
+                onPress={() => setOtpMethod('sms')}
+              >
+                <Text style={s.fileBtnTxt}>SMS OTP</Text>
+              </TouchableOpacity>
+            </View>
+            {otpMethod === 'email' && (
+              <Field label="Email *" value={form.email} onChange={v => setForm(f => ({ ...f, email: v }))} keyboardType="email-address" />
+            )}
             <Field label="Phone * (for your rider profile & login)" value={form.phone} onChange={v => setForm(f => ({ ...f, phone: v }))} keyboardType="phone-pad" />
 
             <Text style={s.section}>Account</Text>
@@ -269,15 +312,42 @@ export default function RegisterIndependentScreen({ onBack, onRegistered }) {
               <Text style={s.fileBtnTxt}>{cnicFile ? `CNIC: ${cnicFile.name}` : 'Upload CNIC document'}</Text>
             </TouchableOpacity>
 
+            {/* Bike Image */}
+            <Text style={s.section}>Vehicle & Security Fee</Text>
+            <TouchableOpacity style={s.fileBtn} onPress={() => pickDoc(setBikeImageFile)}>
+              <Text style={s.fileBtnTxt}>
+                {bikeImageFile ? `✓ Bike photo: ${bikeImageFile.name}` : '📷 Upload bike/motorcycle photo *'}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Security Fee Info Box */}
+            <View style={s.jazzcashBox}>
+              <Text style={s.jazzcashTitle}>💳 Rs.5000 Security Fee Payment Details</Text>
+              <Text style={s.jazzcashSub}>Send security fee to this JazzCash account, then upload the payment screenshot below:</Text>
+              <View style={s.jazzcashRow}>
+                <Text style={s.jazzcashLabel}>JazzCash Number:</Text>
+                <Text style={s.jazzcashValue}>+92 032 9441 0312</Text>
+              </View>
+              <View style={s.jazzcashRow}>
+                <Text style={s.jazzcashLabel}>Account Title:</Text>
+                <Text style={s.jazzcashValue}>Muhammad Abubakar Yousaf</Text>
+              </View>
+            </View>
+            <TouchableOpacity style={s.fileBtn} onPress={() => pickDoc(setSecurityFeeFile)}>
+              <Text style={s.fileBtnTxt}>
+                {securityFeeFile ? `✓ Screenshot: ${securityFeeFile.name}` : '📸 Upload security fee screenshot *'}
+              </Text>
+            </TouchableOpacity>
+
             <TouchableOpacity style={[s.btn, loading && s.btnDim]} onPress={sendEmailOtp} disabled={loading}>
-              {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTxt}>Send code to my email</Text>}
+              {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTxt}>Send code</Text>}
             </TouchableOpacity>
           </View>
         )}
 
         {step === 2 && (
           <View style={s.card}>
-            <Text style={s.label}>Email verification code</Text>
+            <Text style={s.label}>{otpMethod === 'sms' ? 'SMS verification code' : 'Email verification code'}</Text>
             <TextInput
               style={s.input}
               placeholder="6-digit code"
@@ -341,4 +411,10 @@ const s = StyleSheet.create({
   fileBtnTxt: { color: '#e2e8f0', fontSize: 14 },
   linkBtn:    { marginTop: 16, alignItems: 'center' },
   linkTxt:    { color: '#38bdf8', fontSize: 14 },
+  jazzcashBox: { backgroundColor: '#0c1a0e', borderRadius: 14, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: '#10b981' },
+  jazzcashTitle: { color: '#10b981', fontWeight: '800', fontSize: 14, marginBottom: 8 },
+  jazzcashSub: { color: '#94a3b8', fontSize: 12, marginBottom: 10, lineHeight: 18 },
+  jazzcashRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
+  jazzcashLabel: { color: '#64748b', fontSize: 13 },
+  jazzcashValue: { color: '#fff', fontWeight: '700', fontSize: 13 },
 });

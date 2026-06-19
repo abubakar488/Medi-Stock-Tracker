@@ -116,4 +116,9 @@ export const medicinesMasterAPI = {
   getById: id => api.get(`/medicines-master/${id}`),
 };
 
+export const cashAPI = {
+  getRiderSummary: () => api.get('/cashlog/pharmacy/riders'),
+  settle: (logId, amount) => api.patch(`/cashlog/${logId}/settle`, { amountSubmitted: amount }),
+};
+
 export default api;

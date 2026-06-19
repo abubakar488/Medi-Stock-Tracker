@@ -1,5 +1,6 @@
 const nodemailer = require('nodemailer');
 const crypto     = require('crypto');
+const axios      = require('axios');
 
 // ── In-memory OTP store ───────────────────────────────────────────────────────
 // Structure: { email: { otp, expiresAt, purpose } }
@@ -177,4 +178,119 @@ async function sendOtpEmail(toEmail, purpose) {
   return otp; // returned for dev logging only
 }
 
-module.exports = { sendOtpEmail, verifyOtp, generateOtp, consumeOtp };
+/** Strip quotes/BOM — common in .env on Windows. */
+function stripEnvValue(v) {
+  if (v == null) return '';
+  let s = String(v).trim().replace(/^\uFEFF/, '');
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+/**
+ * Resolve POST …/messages URL. The app UI may show "mobile/v1" but the public HTTP API is 3rdparty/v1.
+ * @see https://docs.sms-gate.app/getting-started/public-cloud-server
+ */
+function resolveSmsGatewayMessagesUrl() {
+  let raw = stripEnvValue(process.env.SMS_GATEWAY_SERVER_URL);
+  if (!raw) return 'https://api.sms-gate.app/3rdparty/v1/messages';
+  raw = raw.replace(/\/$/, '');
+  // Wrong segment from some app copies — must be 3rdparty for Basic + JSON API
+  raw = raw.replace(/\/mobile\/v1\b/i, '/3rdparty/v1');
+  if (!/\/3rdparty\/v1/i.test(raw) && /api\.sms-gate\.app/i.test(raw)) {
+    raw = 'https://api.sms-gate.app/3rdparty/v1';
+  }
+  if (/\/messages$/i.test(raw)) return raw;
+  return `${raw}/messages`;
+}
+
+/** E.164-style number for cloud validation (PK-friendly). */
+function normalizePhoneForSms(input) {
+  const s = stripEnvValue(input).replace(/\s/g, '');
+  if (!s) return '';
+  if (s.startsWith('+')) return s;
+  if (s.startsWith('0') && s.length >= 10) return `+92${s.slice(1)}`;
+  if (s.startsWith('92') && s.length >= 10) return `+${s}`;
+  return s;
+}
+
+function smsGatewayApiErrorMessage(err) {
+  if (err.code === 'ECONNABORTED') return 'Request to SMS Gateway timed out.';
+  const d = err.response?.data;
+  if (d == null) return err.message || 'Network error.';
+  if (typeof d === 'string') return d;
+  if (typeof d.message === 'string') return d.message;
+  if (typeof d.error === 'string') return d.error;
+  if (typeof d.detail === 'string') return d.detail;
+  if (Array.isArray(d.errors)) return d.errors.map(String).join('; ');
+  try {
+    return JSON.stringify(d);
+  } catch {
+    return err.message;
+  }
+}
+
+/**
+ * Cloud Server mode — SMS Gateway for Android (sms-gate.app).
+ * https://docs.sms-gate.app/features/sending-messages/
+ * POST …/messages with Basic auth + textMessage + phoneNumbers (+ deviceId).
+ */
+async function sendOtpSms(phoneNumber, purpose) {
+  const otp = generateOtp(phoneNumber, purpose);
+  const username = stripEnvValue(process.env.SMS_GATEWAY_USERNAME);
+  const password = stripEnvValue(process.env.SMS_GATEWAY_PASSWORD);
+  const deviceId = stripEnvValue(process.env.SMS_GATEWAY_DEVICE_ID);
+  if (!username || !password) {
+    throw new Error('SMS Gateway is not configured (SMS_GATEWAY_USERNAME / SMS_GATEWAY_PASSWORD).');
+  }
+  if (!deviceId) {
+    throw new Error('SMS Gateway is not configured (SMS_GATEWAY_DEVICE_ID).');
+  }
+
+  const to = normalizePhoneForSms(phoneNumber);
+  if (!to) throw new Error('Invalid phone number for SMS.');
+
+  const url = resolveSmsGatewayMessagesUrl();
+  const text = `Your MediStock OTP is: ${otp}\nValid for 3 minutes. Do not share it.`;
+
+  try {
+    const response = await axios.post(
+      url,
+      {
+        textMessage: { text },
+        phoneNumbers: [to],
+        deviceId,
+        priority: 100,
+      },
+      {
+        auth: { username, password },
+        headers: { 'Content-Type': 'application/json' },
+        timeout: 20000,
+        params: {
+          skipPhoneValidation: true,
+          deviceActiveWithin: 72,
+        },
+      }
+    );
+    console.log('[SMS Gateway] cloud API response', {
+      purpose,
+      status: response.status,
+      data: response.data,
+    });
+  } catch (err) {
+    const detail = smsGatewayApiErrorMessage(err);
+    console.error('[SMS Gateway] cloud API request error', {
+      purpose,
+      url,
+      status: err.response?.status,
+      data: err.response?.data,
+      message: err.message,
+      code: err.code,
+    });
+    throw new Error(`SMS could not be sent: ${detail}`);
+  }
+  return otp;
+}
+
+module.exports = { sendOtpEmail, sendOtpSms, verifyOtp, generateOtp, consumeOtp };

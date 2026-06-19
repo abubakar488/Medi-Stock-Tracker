@@ -2,13 +2,14 @@ import React, { useState, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
   ScrollView, ActivityIndicator, Modal, TextInput, Alert,
+  KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { orderAPI, ratingAPI, deliveryJobAPI } from '../services/api';
+import { orderAPI, ratingAPI, deliveryJobAPI, orderChatAPI } from '../services/api';
 
 const STEPS = [
   { key: 'placed',     icon: '📋', label: 'Order Placed',        desc: 'Your order has been sent to the pharmacy' },
-  { key: 'accepted',   icon: '✅', label: 'Accepted',             desc: 'Pharmacy is preparing your medicines' },
+  { key: 'accepted',   icon: '🏥', label: 'Accepted',             desc: 'Pharmacy is preparing your medicines' },
   { key: 'assigned',   icon: '🛵', label: 'Rider Assigned',       desc: 'A rider will pick up your order' },
   { key: 'on_the_way', icon: '🚗', label: 'On The Way',           desc: 'Your order is heading to you!' },
   { key: 'reached',    icon: '📍', label: 'Reached Your Location', desc: 'Rider has arrived at your doorstep!' },
@@ -63,6 +64,23 @@ export default function OrderTrackingScreen({ route, navigation }) {
   const [nearbyRiders, setNearbyRiders] = useState([]);
   const [ridersLoading, setRidersLoading] = useState(false);
   const [requestingJob, setRequestingJob] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatText, setChatText] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
+  const [sendingChat, setSendingChat] = useState(false);
+  const [chatAvailable, setChatAvailable] = useState(false);
+
+  const loadChat = async () => {
+    if (!orderId) return;
+    try {
+      const res = await orderChatAPI.getMessages(orderId);
+      setChatMessages(res.data.messages || []);
+      setChatAvailable(res.data.chatAvailable || false);
+    } catch {
+      setChatAvailable(false);
+    }
+  };
 
   const load = useCallback(async () => {
     if (!orderId) {
@@ -110,10 +128,26 @@ export default function OrderTrackingScreen({ route, navigation }) {
     useCallback(() => {
       if (!orderId) return undefined;
       load();
-      const interval = setInterval(load, 20000);
+      loadChat();
+      const interval = setInterval(() => { load(); loadChat(); }, 15000);
       return () => clearInterval(interval);
     }, [orderId, load])
   );
+
+  const sendChat = async () => {
+    const t = chatText.trim();
+    if (!t) return;
+    setSendingChat(true);
+    try {
+      await orderChatAPI.sendMessage(orderId, t);
+      setChatText('');
+      await loadChat();
+    } catch (e) {
+      Alert.alert('Chat', e.response?.data?.message || 'Could not send message.');
+    } finally {
+      setSendingChat(false);
+    }
+  };
 
   const requestIndependentRider = async () => {
     setRequestingJob(true);
@@ -399,8 +433,32 @@ export default function OrderTrackingScreen({ route, navigation }) {
         {order.riderId && (
           <View style={st.card}>
             <Text style={st.cardTitle}>🛵 Your Rider</Text>
-            <View style={st.infoRow}><Text style={st.infoKey}>Name</Text><Text style={st.infoVal}>{order.riderId.name}</Text></View>
-            <View style={st.infoRow}><Text style={st.infoKey}>Phone</Text><Text style={[st.infoVal, { color: '#10b981' }]}>{order.riderId.phone}</Text></View>
+            <View style={st.infoRow}>
+              <Text style={st.infoKey}>Name</Text>
+              <Text style={st.infoVal}>{order.riderId.name}</Text>
+            </View>
+            {/* Phone number — prominent call button */}
+            <View style={[st.infoRow, { marginTop: 8 }]}>
+              <Text style={st.infoKey}>📞 Contact</Text>
+              <Text style={[st.infoVal, { color: '#10b981', fontSize: 16, fontWeight: '800' }]}>
+                {order.riderId.phone}
+              </Text>
+            </View>
+            {/* Chat button */}
+            {chatAvailable && (
+              <TouchableOpacity
+                style={{ backgroundColor: '#eef2ff', borderRadius: 12, padding: 12, marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+                onPress={() => { setChatOpen(true); loadChat(); }}
+              >
+                <Text style={{ fontSize: 18 }}>💬</Text>
+                <Text style={{ color: '#4338ca', fontWeight: '700', fontSize: 14 }}>Chat with rider</Text>
+                {chatMessages.length > 0 && (
+                  <View style={{ backgroundColor: '#6366f1', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 }}>
+                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{chatMessages.length}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            )}
           </View>
         )}
 
@@ -453,6 +511,78 @@ export default function OrderTrackingScreen({ route, navigation }) {
           </View>
         )}
       </ScrollView>
+
+      {/* Chat Modal */}
+      <Modal visible={chatOpen} animationType="slide">
+        <View style={{ flex: 1, backgroundColor: '#0f172a' }}>
+          {/* Header */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 54, paddingBottom: 16, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#1e293b', gap: 12 }}>
+            <TouchableOpacity onPress={() => setChatOpen(false)}>
+              <Text style={{ fontSize: 32, color: '#fff' }}>‹</Text>
+            </TouchableOpacity>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: '#fff' }}>Chat with Rider</Text>
+              <Text style={{ fontSize: 12, color: '#64748b' }}>{order?.riderId?.name}</Text>
+            </View>
+            <TouchableOpacity onPress={loadChat}>
+              <Text style={{ fontSize: 20, color: '#6366f1' }}>↻</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Messages */}
+          <ScrollView
+            style={{ flex: 1, padding: 16 }}
+            contentContainerStyle={{ paddingBottom: 20 }}
+          >
+            {chatMessages.length === 0 && (
+              <Text style={{ color: '#475569', textAlign: 'center', marginTop: 40 }}>
+                No messages yet. Say hi to your rider!
+              </Text>
+            )}
+            {chatMessages.map((msg) => {
+              const isMe = msg.senderRole === 'patient';
+              return (
+                <View key={String(msg._id)} style={{ alignItems: isMe ? 'flex-end' : 'flex-start', marginBottom: 10 }}>
+                  <View style={{
+                    backgroundColor: isMe ? '#6366f1' : '#1e293b',
+                    borderRadius: 14,
+                    borderBottomRightRadius: isMe ? 4 : 14,
+                    borderBottomLeftRadius: isMe ? 14 : 4,
+                    padding: 12,
+                    maxWidth: '80%',
+                  }}>
+                    <Text style={{ color: '#fff', fontSize: 14 }}>{msg.text}</Text>
+                    <Text style={{ color: isMe ? '#c7d2fe' : '#64748b', fontSize: 10, marginTop: 4 }}>
+                      {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
+          </ScrollView>
+
+          {/* Input */}
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            <View style={{ flexDirection: 'row', padding: 12, paddingBottom: Platform.OS === 'ios' ? 30 : 12, borderTopWidth: 1, borderTopColor: '#1e293b', gap: 10, backgroundColor: '#0f172a' }}>
+              <TextInput
+                style={{ flex: 1, backgroundColor: '#1e293b', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, color: '#fff', fontSize: 14 }}
+                placeholder="Type a message..."
+                placeholderTextColor="#475569"
+                value={chatText}
+                onChangeText={setChatText}
+                multiline
+              />
+              <TouchableOpacity
+                style={{ backgroundColor: '#6366f1', borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center', opacity: sendingChat ? 0.6 : 1 }}
+                onPress={sendChat}
+                disabled={sendingChat}
+              >
+                {sendingChat ? <ActivityIndicator color="#fff" size="small" /> : <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>↑</Text>}
+              </TouchableOpacity>
+            </View>
+          </KeyboardAvoidingView>
+        </View>
+      </Modal>
 
       {/* Rating Modal */}
       <Modal visible={rateOpen} transparent animationType="slide">

@@ -74,6 +74,7 @@ export default function RegisterPharmacy() {
   const [otpVal,      setOtpVal]      = useState('');
   const [otpError,    setOtpError]    = useState('');
   const [otpLoading,  setOtpLoading]  = useState(false);
+  const [otpMethod, setOtpMethod] = useState('email');
   const otpSecs = useOtpTimer(otpStep);
 
   const set = e => setForm(f => ({ ...f, [e.target.name]: e.target.value }));
@@ -84,7 +85,7 @@ export default function RegisterPharmacy() {
     try {
       await pharmacyAPI.verifyApi(form.apiUrl, form.apiType);
       setApiStatus('ok');
-      setApiMsg('✅ API connected and responding!');
+      setApiMsg('API connected and responding!');
     } catch (err) {
       setApiStatus('error');
       setApiMsg(err.response?.data?.message || 'API connection failed.');
@@ -113,6 +114,7 @@ export default function RegisterPharmacy() {
       const fd = new FormData();
       const fields = ['pharmacyName','ownerName','address','email','contactNumber','licenseNumber','inventoryType','password'];
       fields.forEach(k => fd.append(k, form[k]));
+      fd.append('otpMethod', otpMethod);
       if (form.inventoryType === 'api') {
         fd.append('apiUrl',  form.apiUrl);
         fd.append('apiType', form.apiType);
@@ -134,7 +136,7 @@ export default function RegisterPharmacy() {
     if (!otpVal) return setOtpError('Please enter the OTP.');
     setOtpLoading(true); setOtpError('');
     try {
-      await pharmacyAPI.verifyRegisterOtp({ email: form.email, otp: otpVal });
+      await pharmacyAPI.verifyRegisterOtp({ email: form.email, contactNumber: form.contactNumber, otp: otpVal, otpMethod });
       setOtpStep(false);
       setSuccess(true);
     } catch (err) {
@@ -145,7 +147,7 @@ export default function RegisterPharmacy() {
   const handleResendOtp = async () => {
     setOtpLoading(true); setOtpError('');
     try {
-      await pharmacyAPI.resendRegisterOtp({ email: form.email });
+      await pharmacyAPI.resendRegisterOtp({ email: form.email, contactNumber: form.contactNumber, otpMethod });
       setOtpError('');
     } catch (err) {
       setOtpError(err.response?.data?.message || 'Failed to resend OTP.');
@@ -157,9 +159,11 @@ export default function RegisterPharmacy() {
     <div style={{ position:'fixed', inset:0, zIndex:9999, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.7)', backdropFilter:'blur(6px)', padding:16 }}>
       <div style={{ background:'#1e293b', borderRadius:20, border:'1px solid #334155', width:'100%', maxWidth:420, padding:32 }}>
         <div style={{ textAlign:'center', marginBottom:24 }}>
-          <div style={{ fontSize:40, marginBottom:8 }}>📧</div>
-          <h2 style={{ color:'#fff', margin:0, fontSize:20, fontWeight:700 }}>Verify Your Email</h2>
-          <p style={{ color:'#94a3b8', fontSize:13, marginTop:8 }}>OTP sent to <strong style={{ color:'#10b981' }}>{form.email}</strong></p>
+          <div style={{ fontSize:40, marginBottom:8 }}>{otpMethod === 'sms' ? '📱' : '📧'}</div>
+          <h2 style={{ color:'#fff', margin:0, fontSize:20, fontWeight:700 }}>Verify Your OTP</h2>
+          <p style={{ color:'#94a3b8', fontSize:13, marginTop:8 }}>
+            OTP sent to <strong style={{ color:'#10b981' }}>{otpMethod === 'sms' ? form.contactNumber : form.email}</strong>
+          </p>
         </div>
         <div style={{ textAlign:'center', marginBottom:16 }}>
           <span style={{ fontSize:32, fontWeight:800, color: otpSecs > 30 ? '#10b981' : '#f87171' }}>{fmt(otpSecs)}</span>
@@ -175,7 +179,7 @@ export default function RegisterPharmacy() {
         />
         <button onClick={handleVerifyOtp} disabled={otpLoading}
           style={{ width:'100%', padding:'13px', borderRadius:12, background:'linear-gradient(135deg,#10b981,#059669)', color:'#fff', border:'none', fontWeight:700, fontSize:15, cursor:'pointer', marginBottom:12, opacity: otpLoading ? 0.6 : 1 }}>
-          {otpLoading ? 'Verifying…' : '✅ Verify & Create Account'}
+          {otpLoading ? 'Verifying…' : 'Verify & Create Account'}
         </button>
         <button onClick={handleResendOtp} disabled={otpSecs > 0 || otpLoading}
           style={{ width:'100%', padding:'11px', borderRadius:12, background:'transparent', color: otpSecs > 0 ? '#475569' : '#10b981', border:`1px solid ${otpSecs > 0 ? '#334155' : '#10b981'}`, fontWeight:600, fontSize:13, cursor: otpSecs > 0 ? 'not-allowed' : 'pointer' }}>
@@ -193,7 +197,10 @@ export default function RegisterPharmacy() {
     <div className="min-h-screen bg-gradient-to-br from-emerald-50 to-teal-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-3xl shadow-xl p-10 max-w-md w-full text-center animate-fade-in">
         <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-6">
-          <span className="text-4xl">✅</span>
+          <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none"
+            stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
         </div>
         <h2 className="text-2xl font-bold text-gray-800 mb-3">Registration Submitted!</h2>
         <p className="text-gray-500 leading-relaxed">
@@ -251,6 +258,22 @@ export default function RegisterPharmacy() {
                       <Field label="Pharmacy Address" name="address"    value={form.address}       onChange={set} required />
                     </div>
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setOtpMethod('email')}
+                      className={`px-4 py-3 rounded-xl border text-sm font-semibold ${otpMethod === 'email' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200'}`}
+                    >
+                      Email OTP
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOtpMethod('sms')}
+                      className={`px-4 py-3 rounded-xl border text-sm font-semibold ${otpMethod === 'sms' ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-600 border-gray-200'}`}
+                    >
+                      SMS OTP
+                    </button>
+                  </div>
                   <div className="flex justify-end">
                     <button className="btn-primary"
                       onClick={() => { setError(''); setStep(1); }}
@@ -279,7 +302,7 @@ export default function RegisterPharmacy() {
                       ? `Location Set: ${location.lat.toFixed(5)}, ${location.lng.toFixed(5)}`
                       : 'Add Pharmacy Location'}
                   </button>
-                  {location && <p className="text-xs text-emerald-600 text-center">✅ Click to update location</p>}
+                  {location && <p className="text-xs text-emerald-600 text-center">📍 Click to update location</p>}
                   <div className="flex justify-between">
                     <button className="btn-secondary" onClick={() => setStep(0)}>← Back</button>
                     <button className="btn-primary" onClick={() => setStep(2)} disabled={!location}>Next →</button>
@@ -345,7 +368,10 @@ export default function RegisterPharmacy() {
                         No API needed. Add, edit &amp; delete medicines directly from your pharmacy dashboard.
                       </p>
                       {form.inventoryType === 'hosted' && (
-                        <span className="mt-2 text-xs font-semibold text-emerald-600">✅ Selected</span>
+                        <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-600">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                          Selected
+                        </span>
                       )}
                     </button>
 
@@ -362,7 +388,10 @@ export default function RegisterPharmacy() {
                         You have your own pharmacy management system with an API. We'll fetch inventory from it in real-time.
                       </p>
                       {form.inventoryType === 'api' && (
-                        <span className="mt-2 text-xs font-semibold text-emerald-600">✅ Selected</span>
+                        <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-600">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                          Selected
+                        </span>
                       )}
                     </button>
                   </div>
